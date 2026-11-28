@@ -4,7 +4,9 @@
    warmly with a gentle follow-up. Without the voice widget, the browser just reads the question aloud. The left and
    right arrow keys move through the questions (arrowKeys), or the songs while music plays.
    Styles are in engine/css/talk-circle.css. Used by project/goals (above its tabs), project/care
-   (centered), engine/index.html and any page whose #fullscreen localsite adds when the Earth map opens (insertFullscreen).
+   (centered), engine/index.html, profile/footprint (data-talk on its #fullscreen, localsite.js initFullscreenTalk) and any
+   page whose #fullscreen localsite adds when the Earth map opens (insertFullscreen). TALK_ALL_PAGES in localsite.js
+   adds it to every page's #fullscreen.
 
    Each folder has its own questions. Two ways to add the circle:
    - Declared: <div data-talk-circle="talk-circle.yaml"></div>, centered in that div, with the questions (and an
@@ -45,8 +47,20 @@
    its artist and year below, and round arrows near its bottom (in a fixed place, with the clip's source between them)
    step back and forward through the songs, as the left and right arrow keys do (arrowKeys). A tap pauses and resumes.
 
+   Location Impacts (the Locations tab): the Impact Map fills #fullscreen in place of the Earth map, and the impact tables
+   open in page tabs in front of it, where the commands were (profile/footprint/js/footprint-layout.js FootprintStage).
+   The tab has a button for each above its README. A page without the footprint layout (engine/ and profile/footprint/
+   have it) gets it, hidden, the first time one is asked for.
+
+   Moving it (in #fullscreen, not where the page places it): a swipe on the circle sends it the way it went, to the right
+   half of #fullscreen, back to the center, or into a corner as a small talk icon: the upper left, the lower left, or
+   the lower right after the voice widget's ⚙ (its slot "talk"). The swipe icon after "Tap the circle, then answer out
+   loud" sends it to the right and back. A tap on the talk icon brings the circle back, and a swipe on it moves it to
+   another corner. Where it is stays for the next visit (localStorage). Pages can make room: profile/footprint's map
+   panel moves down below the icon in the upper left (footprint-map.css).
+
    Page actions (localsite.js registerPageTool, run from an action tag in Claude's reply): show_voices, hide_voices,
-   show_commands and hide_commands. set_voices, which turns voices on or off, is the widget's own (voice-chat.js), and
+   show_commands, hide_commands, move_talk_circle, show_impact_map, hide_impact_map, show_impact_tables and hide_impact_tables. set_voices, which turns voices on or off, is the widget's own (voice-chat.js), and
    trivia_question, trivia_answer and trivia_end are trivia.js's. */
 (function () {
   "use strict";
@@ -113,6 +127,17 @@
   let trivia = null; // js/trivia.js, loading or loaded
   let music = null; // The song playing (Trivia.music), while the circle shows it
   let arrows = null; // The song arrows, with the clip's source between them
+  // Where the circle is in #fullscreen (moveTo): center, right, or a small talk icon (dock) in a corner. fullPos is
+  // where a tap on the icon brings it back to. swipeIcon: the button after the hint that sends it right and back.
+  const POSITIONS = ["center", "right", "upper-left", "lower-left", "lower-right"];
+  const CORNERS = ["upper-left", "lower-left", "lower-right"];
+  const POS_KEY = "talkCirclePosition";
+  let pos = "center", fullPos = "center", dock = null, swipeIcon = null;
+  try {
+    const saved = JSON.parse(localStorage.getItem(POS_KEY) || "{}");
+    if (POSITIONS.includes(saved.pos)) pos = saved.pos;
+    if (["center", "right"].includes(saved.full)) fullPos = saved.full;
+  } catch (e) { /* Not kept in this browser */ }
 
   function el(tag, attrs = {}, ...children) {
     const e = document.createElement(tag);
@@ -133,9 +158,24 @@
   function init(options = {}) {
     if (zone) return api;
     opts = { avoid: ".voice-chat-ui", context: TALK_CONTEXT, ...options };
-    zone = el("button", { type: "button", class: "talk-circle", "data-state": "idle", "data-words-avoid": "" },
+    // A div acting as a button, so the swipe icon in its hint can be a button of its own.
+    zone = el("div", { role: "button", tabindex: "0", class: "talk-circle", "data-state": "idle", "data-words-avoid": "" },
       el("span", { class: "talk-circle-question" }), el("span", { class: "talk-circle-hint" }), el("span", { class: "talk-circle-links" }));
     zone.addEventListener("click", ask);
+    zone.addEventListener("keydown", (e) => {
+      if (e.target !== zone || (e.key !== "Enter" && e.key !== " ")) return;
+      e.preventDefault();
+      ask();
+    });
+    swipeable(zone);
+    swipeIcon = el("button", { type: "button", class: "talk-circle-swipe" });
+    swipeIcon.innerHTML = `<svg viewBox="0 0 34 20" width="34" height="20" aria-hidden="true"><circle cx="8" cy="10" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M17 10h13M25 5l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    swipeIcon.addEventListener("click", (e) => { e.stopPropagation(); moveTo(pos === "right" ? "center" : "right"); });
+    dock = el("button", { type: "button", class: "talk-circle-dock", "aria-label": "Talk circle", title: "Tap to bring back the talk circle, or swipe to move it" });
+    dock.innerHTML = `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.5L3 21l2-5.4A8.5 8.5 0 1 1 21 11.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 10.5v2M12 9v5M15 10.5v2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
+    dock.hidden = true;
+    dock.addEventListener("click", () => moveTo(fullPos));
+    swipeable(dock);
     area = opts.area || el("div");
     area.classList.add("talk-circle-area");
     area.hidden = true;
@@ -164,6 +204,7 @@
       const st = e.detail?.state;
       watchWords();
       registerTools(); // Again once localsite.js has registerPageTool, which also offers them to WebMCP
+      if (docked() && dock.slot !== "talk") placeDock(!dock.hidden); // Into the widget's row, once it's there
       if (!voicesRow?.childElementCount) showVoices(); // The widget has loaded
       showLinks(); // Not needed once the widget has loaded
       if (st !== "speaking") setSmall(false); // The reply has been spoken, or cut short
@@ -336,10 +377,20 @@
     infoTabs ||= tabs.create({ id: "infoTabs", label: "Commands", hash: "info", onChange: syncInfo, onClose: syncInfo,
       tabs: INFO_TABS.map(([name, label]) => {
         const set = TRIVIA.find((t) => t.tab === name);
-        return set ? { name, label, render: (panel) => triviaPanel(panel, set, `${INFO}${name}.md`) } : { name, label, readme: `${INFO}${name}.md` };
+        if (set) return { name, label, render: (panel) => triviaPanel(panel, set, `${INFO}${name}.md`) };
+        if (name === "locations") return { name, label, render: (panel) => locationsPanel(panel, `${INFO}${name}.md`) };
+        return { name, label, readme: `${INFO}${name}.md` };
       }) });
     syncInfo();
     return infoTabs;
+  }
+  // A README into a commands panel (loadMarkdown, else as plain text).
+  function readmeInto(panel, path, id) {
+    const md = el("div", { class: "pagetabs-readme", id });
+    panel.append(md);
+    if (typeof window.loadMarkdown === "function") window.loadMarkdown(path, md.id, "_parent", 1);
+    else fetch(path).then((r) => (r.ok ? r.text() : "")).then((text) => md.append(el("pre", { text })));
+    return md;
   }
   // A trivia tab: the question under way (Trivia.card), then the tab's commands and the set's README.
   function triviaPanel(panel, set, readme) {
@@ -347,12 +398,57 @@
     panel.append(cardSlot);
     loadTrivia().then((t) => t.card(cardSlot, set.id)).catch(() => {});
     [readme, set.readme].forEach((path, i) => {
-      const md = el("div", { class: "pagetabs-readme", id: `infoTabs-${set.tab}-md${i}` });
+      const md = readmeInto(panel, path, `infoTabs-${set.tab}-md${i}`);
       if (i) md.style.marginTop = "28px";
-      panel.append(md);
-      if (typeof window.loadMarkdown === "function") window.loadMarkdown(path, md.id, "_parent", 1);
-      else fetch(path).then((r) => (r.ok ? r.text() : "")).then((text) => md.append(el("pre", { text })));
     });
+  }
+
+  // Location Impacts: the Impact Map filling #fullscreen and the impact tables in page tabs in front of it
+  // (profile/footprint/js/footprint-layout.js FootprintStage). A page without the footprint layout loads that script the
+  // first time, and its first command adds the layout, hidden, for the map and tables (FootprintStage.ready).
+  const IMPACTS_JS = SCRIPT ? new URL("../../profile/footprint/js/footprint-layout.js", SCRIPT).href : "/profile/footprint/js/footprint-layout.js";
+  const IMPACT_TABS = [["industries", "Industries"], ["impacts", "Impacts"], ["suppliers", "Suppliers and Buyers"], ["factors", "Emission Factors"]];
+  let impactsLoading = null;
+  function impacts() {
+    if (!document.getElementById("fullscreen")) return Promise.reject(new Error("The Location Impacts need the page's #fullscreen"));
+    impactsLoading ||= (window.FootprintStage ? Promise.resolve() : new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = IMPACTS_JS;
+      s.onload = resolve;
+      s.onerror = () => reject(new Error(`${s.src} didn't load`));
+      document.head.append(s);
+    })).then(() => window.FootprintStage);
+    impactsLoading.catch(() => { impactsLoading = null; });
+    return impactsLoading;
+  }
+  const impactMapShown = () => !!window.FootprintStage?.mapShown();
+  // The tables take the commands' place over the left of #fullscreen.
+  async function showImpactTables(tab) {
+    const stage = await impacts();
+    hideCommands();
+    return stage.showTables(tab);
+  }
+  // The Locations tab: a button for the map and each table above its README. Impact Map shows pressed while it's shown.
+  function locationsPanel(panel, readme) {
+    const mapButton = el("button", { type: "button", class: "talk-impacts-map", "aria-pressed": String(impactMapShown()), text: "Impact Map" });
+    const fail = (e) => console.warn("talk-circle:", e.message);
+    mapButton.addEventListener("click", async () => {
+      mapButton.disabled = true;
+      await impacts().then((stage) => (stage.mapShown() ? stage.hideMap() : stage.showMap())).catch(fail);
+      mapButton.disabled = false;
+      mapButton.setAttribute("aria-pressed", String(impactMapShown()));
+    });
+    const row = el("div", { class: "talk-impacts", role: "group", "aria-label": "Location Impacts" }, mapButton);
+    for (const [name, label] of IMPACT_TABS) {
+      const b = el("button", { type: "button", text: label });
+      b.addEventListener("click", () => showImpactTables(name).catch(fail));
+      row.append(b);
+    }
+    // Kept in step when the map shows or hides another way (the section menu, or Claude)
+    new MutationObserver(() => mapButton.setAttribute("aria-pressed", String(impactMapShown())))
+      .observe(document.getElementById("fullscreen") || document.body, { subtree: true, attributes: true, attributeFilter: ["class"], childList: true });
+    if (document.getElementById("fullscreen")) panel.append(el("div", { class: "talk-impacts-label", text: "Location Impacts" }), row);
+    readmeInto(panel, readme, "infoTabs-locations-md");
   }
   // js/trivia.js, loaded once, with TRIVIA's sets. A question asked opens its set's tab.
   function loadTrivia() {
@@ -381,6 +477,7 @@
   }
   async function showCommands(tab) {
     const set = await commands();
+    window.FootprintStage?.hideTables(); // In the same place, over the left of #fullscreen
     set.open(tab);
     syncInfo();
     return set;
@@ -388,6 +485,7 @@
   // The ⓘ: info=voices in the hash (localsite.js goHash), which opens the Voices tab.
   async function showVoicesTab() {
     const set = await commands();
+    window.FootprintStage?.hideTables();
     if (typeof window.goHash === "function") window.goHash({ info: "voices" });
     if (!commandsShown() || set.selected !== "voices") set.open("voices");
     syncInfo();
@@ -424,7 +522,7 @@
     window.Trivia?.registerTools();
     register({
       name: "show_commands",
-      description: "Shows what the person can ask the page to do, in tabs over the left of the page: Weather (the Earth map's wind, temperatures, ocean currents and more), Voices (choosing who speaks), Locations and Music (Georgia music trivia). Use for \"Show commands\", \"What can I say?\", \"Help\" or similar, with the tab that fits what they asked about.",
+      description: "Shows what the person can ask the page to do, in tabs over the left of the page: Weather (the Earth map's wind, temperatures, ocean currents and more), Voices (choosing who speaks), Locations (the Impact Map and the impact tables for a place) and Music (Georgia music trivia). Use for \"Show commands\", \"What can I say?\", \"Help\" or similar, with the tab that fits what they asked about.",
       inputSchema: { type: "object", properties: { tab: { type: "string", enum: INFO_TABS.map(([name]) => name), description: "The tab to show. Leave it out for the one shown last, else Weather." } }, additionalProperties: false },
       execute: async ({ tab } = {}) => {
         const set = await showCommands(tab);
@@ -436,6 +534,49 @@
       description: "Closes the commands' tabs (Weather, Voices, Locations, Music), as for \"Hide commands\" or \"Close the commands\".",
       inputSchema: none,
       execute: () => { hideCommands(); return "The commands are closed."; },
+    });
+    register({
+      name: "move_talk_circle",
+      description: "Moves the talk circle: center, right (the right half of the page's background), or a small talk icon in a corner: upper-left, lower-left or lower-right (beside the voice settings). A tap on the icon brings the circle back. Use for \"Move the circle to the right\", \"Put the circle in the corner\", \"Bring back the circle\" or similar.",
+      inputSchema: { type: "object", properties: { position: { type: "string", enum: POSITIONS } }, required: ["position"], additionalProperties: false },
+      execute: ({ position } = {}) => {
+        if (!moveTo(position)) throw new Error("The talk circle can't move on this page");
+        return `The talk circle is ${CORNERS.includes(position) ? `a small icon in the ${position} corner` : position === "right" ? "on the right" : "in the center"}.`;
+      },
+    });
+    registerImpactTools(register, none);
+  }
+
+  // Location Impacts (FootprintStage), on every page with the talk circle, loading the footprint layout when it's needed,
+  // or at once for a link with #impacts=<tab> in its hash (footprint-layout.js then opens that tab).
+  function registerImpactTools(register, none) {
+    if (new URLSearchParams(location.hash.slice(1)).get("impacts")) impacts().catch(() => {});
+    register({
+      name: "show_impact_map",
+      description: "Shows the Impact Map, a world map of greenhouse gas emission factors by country, world region or US state, filling the page's background behind the talk circle (in place of the Earth map). Use for \"Show the impact map\", \"Show emissions by country\" or similar.",
+      inputSchema: none,
+      execute: async () => { await (await impacts()).showMap(); return "The Impact Map fills the page's background."; },
+    });
+    register({
+      name: "hide_impact_map",
+      description: "Hides the Impact Map, bringing back the background under it (the Earth map or the large words), as for \"Close the impact map\".",
+      inputSchema: none,
+      execute: async () => { await (await impacts()).hideMap(); return "The Impact Map is hidden."; },
+    });
+    register({
+      name: "show_impact_tables",
+      description: "Shows a location's impact tables in tabs over the left of the page, in front of the Impact Map or Earth map: industries (the top industries, from the UN's Exiobase or the EPA's model), impacts (the impacts chart for the place or an industry), suppliers (the treemap and matrix of suppliers and buyers) or factors (Cornerstone emission factors by sector). Use for \"Show Georgia's top industries\", \"Show the impacts\", \"Who are the suppliers?\" or similar.",
+      inputSchema: { type: "object", properties: { tab: { type: "string", enum: IMPACT_TABS.map(([name]) => name), description: "The table to show. Leave it out for the one shown last, else industries." } }, additionalProperties: false },
+      execute: async ({ tab } = {}) => {
+        const shown = await showImpactTables(tab);
+        return `The ${IMPACT_TABS.find(([name]) => name === shown)?.[1] || shown} table shows over the left of the page.`;
+      },
+    });
+    register({
+      name: "hide_impact_tables",
+      description: "Closes the impact tables' tabs, as for \"Hide the tables\".",
+      inputSchema: none,
+      execute: () => { window.FootprintStage?.hideTables(); return "The impact tables are closed."; },
     });
   }
 
@@ -544,8 +685,11 @@
   function setState(state) {
     if (!zone) return;
     zone.dataset.state = state;
-    part("hint").textContent = music && !talking ? [[music.artist, music.year].filter(Boolean).join(" · "), music.paused && music.src ? "Paused · tap to play" : ""].filter(Boolean).join("\n")
+    const hint = part("hint");
+    hint.textContent = music && !talking ? [[music.artist, music.year].filter(Boolean).join(" · "), music.paused && music.src ? "Paused · tap to play" : ""].filter(Boolean).join("\n")
       : state === "listening" && window.VoiceChat?.listenPaused ? "" : HINTS[state]();
+    if (state === "idle" && !music && hint.textContent && movable()) { syncSwipe(); hint.append(swipeIcon); }
+    if (dock) dock.dataset.state = state;
     showLinks();
   }
   // Small while a reply's large words show, at a clear spot (placeSpot); back home at full size after.
@@ -647,6 +791,13 @@
     }, 0);
     const d = Math.round(Math.min(r.width - 32, r.height - 32 - rest, TALK_MAX));
     area.style.setProperty("--talk-d", `${d}px`);
+    // On the right: centered in the right half when there's room, else as far right as it fits with the voice buttons.
+    let shift = 0;
+    if (pos === "right" && movable() && !area.classList.contains("talk-circle-side")) {
+      const row = shows(voicesRow) ? voicesRow.offsetWidth : 0;
+      shift = Math.max(0, Math.min(r.width / 4, (r.width - 32 - Math.max(d, row)) / 2));
+    }
+    area.style.setProperty("--talk-shift", `${Math.round(shift)}px`);
     return d >= TALK_MIN;
   }
   // In an area the page sized (opts.place), the voice buttons take their room from the circle, down to TALK_MIN, or
@@ -700,12 +851,15 @@
     const panel = beanPanel();
     area.classList.toggle("talk-circle-bean", !!panel);
     area.style.removeProperty("--talk-lift");
-    const side = pageTabsOpen();
+    const corner = docked();
+    const side = pageTabsOpen() && !corner;
     area.classList.toggle("talk-circle-side", side);
+    area.classList.toggle("talk-circle-movable", movable());
     syncInfo();
-    const room = (side ? placeSide : opts.place || placeCentered)(area) && (panel || fitVoices());
+    const room = !corner && (side ? placeSide : opts.place || placeCentered)(area) && (panel || fitVoices());
     if (room && panel) liftAbove(panel);
     const on = !!room && questions.length > 0;
+    placeDock(corner && questions.length > 0);
     if (on) {
       if (area.hidden) setState(talking ? zone.dataset.state : "idle");
       moveZone();
@@ -714,6 +868,89 @@
     if (!on) setSmall(false);
     syncTimer();
   }
+  // Moving the circle within #fullscreen (see the top). Pages that place the circle themselves (opts.place) keep it there.
+  const fullscreenOf = () => area?.closest("#fullscreen");
+  const movable = () => !!area && !opts.place && !!fullscreenOf();
+  const docked = () => movable() && CORNERS.includes(pos);
+  function moveTo(p) {
+    if (!POSITIONS.includes(p) || !movable()) return false;
+    pos = p;
+    if (!CORNERS.includes(p)) fullPos = p;
+    try { localStorage.setItem(POS_KEY, JSON.stringify({ pos, full: fullPos })); } catch (e) { /* Not kept */ }
+    if (docked()) setSmall(false);
+    place();
+    syncSwipe();
+    return true;
+  }
+  // The swipe icon points the way a tap sends the circle.
+  function syncSwipe() {
+    if (!swipeIcon) return;
+    const back = pos === "right";
+    swipeIcon.dataset.dir = back ? "left" : "right";
+    swipeIcon.title = back ? "Move the circle back to the middle, or swipe the circle to move it" : "Move the circle to the right, or swipe the circle to move it, or into a corner";
+    swipeIcon.setAttribute("aria-label", back ? "Move the circle to the middle" : "Move the circle to the right");
+  }
+  // The talk icon in its corner of #fullscreen, or in the lower right after the voice widget's ⚙ (its slot "talk").
+  function placeDock(show) {
+    if (!dock) return;
+    dock.hidden = !show;
+    dock.dataset.pos = pos;
+    const row = show && pos === "lower-right" && document.querySelector(".voice-chat-ui");
+    const home = row || fullscreenOf();
+    if (row) dock.slot = "talk";
+    else dock.removeAttribute("slot");
+    if (home && dock.parentElement !== home) home.append(dock);
+  }
+  // The point each position stands for in #fullscreen's box, for where a swipe goes.
+  function anchor(p, r) {
+    const x = { "upper-left": 0, "lower-left": 0, center: 0.5, right: 0.75, "lower-right": 1 }[p];
+    const y = { "upper-left": 0, "lower-left": 1, center: 0.5, right: 0.5, "lower-right": 1 }[p];
+    return { x: r.left + r.width * x, y: r.top + r.height * y };
+  }
+  // Where a swipe of (dx, dy) sends the circle: the position most in line with it from where it is, within about 50°.
+  // A swipe to the left from the center, between the two left corners, goes to the lower left.
+  function swipeTarget(dx, dy) {
+    const r = fullscreenOf().getBoundingClientRect(), from = anchor(pos, r), len = Math.hypot(dx, dy);
+    let best = null, most = 0.64;
+    for (const p of ["lower-left", "upper-left", "lower-right", "right", "center"]) {
+      if (p === pos) continue;
+      const to = anchor(p, r), vx = to.x - from.x, vy = to.y - from.y, d = Math.hypot(vx, vy);
+      const cos = d && (vx * dx + vy * dy) / (d * len);
+      if (cos > most) { best = p; most = cos; }
+    }
+    return best;
+  }
+  // A swipe on the circle or the talk icon: a press that moves 40px or more before it lets go, wherever it lets go
+  // (heard on the window, capturing, so the map under it can't keep it). The click that follows is dropped, so the
+  // circle doesn't ask its question, nor the icon bring it back.
+  function swipeable(target) {
+    let swiped = false;
+    target.addEventListener("pointerdown", (e) => {
+      if (!movable() || e.button > 0) return;
+      const x = e.clientX, y = e.clientY, id = e.pointerId;
+      swiped = false;
+      const end = (u) => {
+        if (u.pointerId !== id) return;
+        removeEventListener("pointerup", end, true);
+        removeEventListener("pointercancel", end, true);
+        const dx = u.clientX - x, dy = u.clientY - y;
+        if (u.type !== "pointerup" || Math.hypot(dx, dy) < 40) return;
+        swiped = true;
+        setTimeout(() => { swiped = false; }, 400); // No click follows a release away from where it started
+        const to = swipeTarget(dx, dy);
+        if (to) moveTo(to);
+      };
+      addEventListener("pointerup", end, true);
+      addEventListener("pointercancel", end, true);
+    });
+    target.addEventListener("click", (e) => {
+      if (!swiped) return;
+      swiped = false;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, true);
+  }
+
   // The questions change every TALK_MS while the circle shows, the tab is in view and no conversation is on.
   function syncTimer() {
     const run = !!area && !area.hidden && !talking && !music && !document.hidden && questions.length > 1;
@@ -728,6 +965,9 @@
     hideVoices: () => { voicesAsked = false; endVoices(); },
     /** A Markdown file in the panel below the voice buttons (the voice commands by default), or the panel closed. */
     showCommands, hideCommands,
+    /** Moves the circle: center, right, upper-left, lower-left or lower-right (a small icon in the corners). */
+    moveTo,
+    get position() { return pos; },
     get count() { return questions.length; },
     get state() { return zone?.dataset.state || ""; },
   };

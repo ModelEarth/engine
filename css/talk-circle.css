@@ -10,7 +10,8 @@
    size, so it can be sized to fit before it shows. */
 .talk-circle-slot { flex: none; display: flex; align-items: center; justify-content: center; width: var(--talk-d, 400px); height: var(--talk-d, 400px); }
 /* Moved up (--talk-lift) above the open lower-left panel (#beanPanel), with its voice buttons hidden (talk-circle.js liftAbove). */
-.talk-circle-area { translate: 0 calc(-1 * var(--talk-lift, 0px)); }
+/* Moved right too (--talk-shift) while sent to the right (talk-circle.js moveTo). */
+.talk-circle-area { translate: var(--talk-shift, 0px) calc(-1 * var(--talk-lift, 0px)); transition: translate 0.6s ease; }
 .talk-circle-area.talk-circle-bean > .talk-circle-voices { display: none; }
 .talk-circle-area[hidden] { display: flex; }
 .talk-circle-area[hidden] > .talk-circle-slot { visibility: hidden; }
@@ -83,6 +84,7 @@
 .talk-circle-hide { transition: opacity 0.8s ease, visibility 0.8s; }
 html.talk-circle-talking .talk-circle-hide { opacity: 0; visibility: hidden; }
 @media (prefers-reduced-motion: reduce) {
+  .talk-circle-area { transition: none; }
   .talk-circle-hide { transition: none; }
   .talk-circle { transition: none; }
   .talk-circle::before, .talk-circle::after { animation: none; }
@@ -115,3 +117,52 @@ html.talk-circle-talking .talk-circle-hide { opacity: 0; visibility: hidden; }
 }
 .talk-circle-source .talk-circle-badge small { font-size: 8px; font-weight: 400; }
 .talk-circle-source .talk-circle-badge:hover { text-decoration: none; }
+
+/* The Locations tab's Location Impacts buttons (talk-circle.js locationsPanel), in the page tabs' colors (localsite/css/page-tabs.css).
+   Impact Map is a toggle, shown pressed while the map fills #fullscreen. */
+.talk-impacts-label { margin: 0 0 6px; font-size: 13px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--pt-muted); }
+.talk-impacts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 22px; }
+.talk-impacts button {
+  font: inherit; font-size: 14px; cursor: pointer; padding: 6px 12px; border-radius: 999px;
+  color: var(--pt-ink); background: transparent; border: 1px solid var(--pt-grid);
+}
+.talk-impacts button:hover { border-color: var(--pt-accent); }
+.talk-impacts button:focus-visible { outline: 2px solid var(--pt-accent); outline-offset: 2px; }
+.talk-impacts button[aria-pressed="true"] { background: var(--pt-accent); border-color: var(--pt-accent); color: #fff; }
+
+/* Moving the circle (talk-circle.js moveTo): it and its talk icon follow a swipe, so the page doesn't scroll or select
+   text under them. The swipe icon, on its own line below the hint after a blank line, sends the circle to the right,
+   and points back once it's there. */
+.talk-circle-movable .talk-circle, .talk-circle-dock { touch-action: none; -webkit-user-select: none; user-select: none; }
+.talk-circle-swipe {
+  display: flex; align-items: center; justify-content: center; box-sizing: border-box;
+  width: 46px; height: 28px; margin: 1.3em auto 0; padding: 0; border-radius: 14px; cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.45); background: rgba(10, 12, 20, 0.35); color: #fff;
+}
+.talk-circle-swipe svg { display: block; width: 30px; height: 18px; transition: transform 0.3s ease; }
+.talk-circle-swipe[data-dir="left"] svg { transform: scaleX(-1); }
+.talk-circle-swipe:hover { background: rgba(255, 255, 255, 0.18); }
+.talk-circle-swipe:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+/* The talk icon: the circle sent to a corner of #fullscreen, 52px, or 38px in the voice widget's row after its ⚙
+   (voice-chat.js slot "talk"). Its ring takes the circle's colors. A tap brings the circle back. */
+.talk-circle-dock {
+  --talk-ring: rgba(150, 215, 255, 0.8); --talk-glow: rgba(90, 170, 255, 0.4);
+  position: absolute; z-index: 101; box-sizing: border-box; width: 52px; height: 52px; padding: 0; border-radius: 50%;
+  display: grid; place-items: center; cursor: pointer; color: #fff;
+  border: 2px solid var(--talk-ring); box-shadow: 0 0 14px 2px var(--talk-glow), inset 0 0 10px 1px var(--talk-glow);
+  background: rgba(8, 14, 26, 0.5); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  transition: border-color 1.2s ease, box-shadow 1.2s ease;
+}
+.talk-circle-dock[hidden] { display: none; }
+.talk-circle-dock[data-state="listening"] { --talk-ring: rgba(140, 240, 200, 0.9); --talk-glow: rgba(70, 220, 160, 0.45); }
+.talk-circle-dock[data-state="thinking"] { --talk-ring: rgba(195, 170, 255, 0.85); --talk-glow: rgba(150, 115, 255, 0.4); }
+.talk-circle-dock[data-state="speaking"] { --talk-ring: rgba(255, 180, 205, 0.85); --talk-glow: rgba(255, 120, 170, 0.4); }
+.talk-circle-dock:hover { background: rgba(40, 60, 90, 0.6); }
+.talk-circle-dock:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.talk-circle-dock[data-pos="upper-left"] { top: 12px; left: 12px; }
+.talk-circle-dock[data-pos="lower-left"] { bottom: 12px; left: 12px; }
+.talk-circle-dock[data-pos="lower-right"] { bottom: 12px; right: 12px; }
+/* Over the Earth map, above its date and time bar at the lower left */
+#fullscreen.earthShown > .talk-circle-dock[data-pos="lower-left"] { bottom: 64px; }
+.talk-circle-dock[slot="talk"] { position: static; width: 38px; height: 38px; }
+.talk-circle-dock[slot="talk"] svg { width: 20px; height: 20px; }
