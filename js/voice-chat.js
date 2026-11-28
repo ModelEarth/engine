@@ -70,6 +70,8 @@
  * the note says it can be added there, and the Large Words ask for one, with a "Set My Keys" button that opens the
  * /keys page's list of keys on this page (keys/key-manager.js, loaded then). edit=keys in the page's hash (edit can list
  * several, comma-separated) opens that list too, and the Keys button in the settings panel's Agent section adds it.
+ * The Agent section also shows which access is in use (the Team Passkey or the visitor's own key), and its Signoff
+ * Agent button removes that from this browser.
  * The Conversation box (Important Text) has a ⋯ menu: Expand shows the last reply in full again (Shrink hides it), and
  * Choose lists past conversations, or Show All for every one's text at once. They're kept in this browser's localStorage
  * (voice-chat:conversations, the last 50), apart from the page's own framing of a question it asks (ask's context).
@@ -1009,7 +1011,7 @@
 
   // ------------------------------------------------------------------ UI (shadow DOM so page CSS never collides)
   function UI(host, actions) {
-    if (cfg.ui === 'none') return { setState() {}, user() {}, claude() {}, extras() {}, important() {}, note() {}, fade() {}, showInput() {}, askPassphrase() {}, setVoices() {}, setVoiceMode() {}, setVoiceInfo() {}, setVoiceGroups() {}, setTextOutput() {}, setListening() {}, setTabs() {}, setPaused() {}, setAgent() {}, addInput() {}, hideText() {}, rename() {}, boxes: () => [], play: null };
+    if (cfg.ui === 'none') return { setState() {}, user() {}, claude() {}, extras() {}, important() {}, note() {}, fade() {}, showInput() {}, askPassphrase() {}, setVoices() {}, setVoiceMode() {}, setVoiceInfo() {}, setVoiceGroups() {}, setTextOutput() {}, setListening() {}, setTabs() {}, setPaused() {}, setAgent() {}, setAccess() {}, addInput() {}, hideText() {}, rename() {}, boxes: () => [], play: null };
     let play = ds.playButton ? document.querySelector(ds.playButton) : null;
     const el = document.createElement('div');
     el.className = 'voice-chat-ui';
@@ -1093,7 +1095,7 @@
         /* While the settings panel is open, it takes the captions' place. */
         .settings-open .cap { display: none; }
         .row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; align-items: center; }
-        .panel { display: none; flex-direction: column; gap: 10px; width: min(300px, 100%); padding: 12px 14px; border-radius: 14px; color: #f4f6fb;
+        .panel { display: none; flex-direction: column; gap: 10px; width: min(450px, 100%); padding: 12px 14px; border-radius: 14px; color: #f4f6fb;
                  font-size: 13px; background: rgba(10,12,20,.55); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
                  border: 1px solid rgba(255,255,255,.14); }
         .panel.on { display: flex; }
@@ -1142,6 +1144,9 @@
         .panel button.link[aria-expanded="true"] { color: #8a93a8; }
         .panel button.link[hidden] { display: none; }
         .agent-status { opacity: .9; }
+        /* How this browser reaches the agent (the Team Passkey or the visitor's own key), and Signoff Agent to remove it. */
+        .access { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+        .panel .signoff[hidden] { display: none; }
         .panel label.check { flex-direction: row; align-items: flex-start; gap: 8px; cursor: pointer; }
         .check input { flex: none; width: 16px; height: 16px; margin: 1px 0 0; accent-color: #9cc2e8; cursor: pointer; }
         .check small { display: none; margin-top: 2px; font-size: 12px; line-height: 1.35; opacity: .7; }
@@ -1164,6 +1169,11 @@
         .panel label.inline > small { flex-basis: 100%; }
         select.vmode, select.voice, .listen select { width: auto; max-width: 100%; height: auto; margin-left: auto; padding: 2px 24px 2px 10px; font-size: 12px; line-height: 1.5;
                                        background-position: right 9px center; }
+        /* In a narrow panel, More Browser Voices and Speech to Text sit on their own line, at the left. */
+        .voices { container: cv-voices / inline-size; }
+        .listen { container: cv-listen / inline-size; }
+        @container cv-voices (max-width: 250px) { select.voice { margin-left: 0; } }
+        @container cv-listen (max-width: 250px) { .stt select { margin-left: 0; } }
         select:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
         option, optgroup { color: #111; background: #fff; }
         button { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 999px;
@@ -1258,6 +1268,7 @@
           <div class="agent" role="group" aria-labelledby="cv-agent">
             <div class="head"><span id="cv-agent">Agent</span><a class="btn-sm keys" href="#edit=keys" title="Set My Keys">Keys</a></div>
             <div class="agent-name"></div>
+            <div class="access"><span class="access-text hint"></span><button class="btn-sm signoff" type="button" hidden>Signoff Agent</button></div>
             <div class="agent-status hint" aria-live="polite"></div>
             <div class="hint"><span class="agent-usage"></span> <button class="link agent-more" type="button" aria-expanded="false">Details</button><span class="agent-via" hidden></span></div>
           </div>
@@ -1374,6 +1385,8 @@
     $('.play-label').addEventListener('click', () => ($('slot[name="play"]').assignedElements()[0] || ownPlay).click());
     const agentName = $('.agent-name'), agentVia = $('.agent-via'), agentStatus = $('.agent-status'), agentUsage = $('.agent-usage'), agentMore = $('.agent-more');
     agentMore.addEventListener('click', () => { agentVia.hidden = !agentVia.hidden; agentMore.setAttribute('aria-expanded', String(!agentVia.hidden)); });
+    const accessText = $('.access-text'), signoffBtn = $('.signoff');
+    signoffBtn.addEventListener('click', actions.signoff);
     // data-open on the controls while anything shows above their row, for the page's own CSS (see the header)
     const ctl = $('.ctl');
     let ctlOpen = false;
@@ -1707,6 +1720,10 @@
         agentName.textContent = name; agentStatus.textContent = status; agentUsage.textContent = usage;
         agentVia.textContent = ` ${via}`; agentMore.hidden = !via;
       },
+      /** The Agent section's access line, and whether Signoff Agent shows. */
+      setAccess(text, signedIn) {
+        accessText.textContent = text; signoffBtn.hidden = !signedIn;
+      },
       /** The captions and panels showing now, as client rects, which large words behind them fade under. */
       boxes: () => [...root.querySelectorAll('.cap, .panel.on, form.on')]
         .filter((c) => c.getClientRects().length > 0 && c.style.opacity !== '0').map((c) => c.getBoundingClientRect()),
@@ -1827,7 +1844,8 @@
     motion() { setMotionPaused(!motionPaused); },
     hold() { hold(!(audioPaused || motionPaused || listenPaused)); }, // the widget's own play button
     playAdopted() { syncPlayButton(); },
-    panelOpened() { checkAgent(); loadVoices(); },
+    panelOpened() { checkAgent(); loadVoices(); showAccess(); },
+    signoff: () => signoff(),
     keys: setMyKeys,
     textOutput(name, on) {
       textOut[name] = on;
@@ -2062,6 +2080,12 @@
     passInMemory = cookie ? '' : value;
     passJustTraded = cookie;
     if (cookie) store(PASS_SET_KEY, '1');
+    showAccess();
+  }
+  function forgetPassphrase() {
+    passInMemory = ''; passJustTraded = false;
+    try { localStorage.removeItem(PASS_SET_KEY); } catch (e) { /* storage blocked */ }
+    showAccess();
   }
   // A passphrase an older version left in plain text: trade it for the cookie and remove it.
   (() => {
@@ -2079,6 +2103,34 @@
   const OWN_LABEL = { anthropic: 'Claude', google: 'Gemini', openai: 'OpenAI', xai: 'xAI', groq: 'Groq', perplexity: 'Perplexity', pollinations: 'Pollinations' };
   let ownKey = null;              // { name, key } while this page answers with the visitor's own key
   const failedOwnKeys = new Set(); // saved keys that already failed, so they aren't tried again until changed
+
+  // The Agent section's access line: the visitor's own key while one answers, else the Team Passkey (the passphrase).
+  function showAccess() {
+    if (ownKey) ui.setAccess(`Access: your ${OWN_LABEL[ownKey.name]} key from the Keys page`, true);
+    else if (hasPassphrase()) ui.setAccess('Access: Team Passkey', true);
+    else ui.setAccess('Access: no Team Passkey or agent key yet', false);
+  }
+  // Signoff Agent: removes the key in use from this browser (as the Keys page does), else the Team Passkey's cookie.
+  async function signoff() {
+    if (ownKey) {
+      const { name } = ownKey;
+      ownKey = null;
+      if (window.KeyManager && typeof window.KeyManager.remove === 'function') window.KeyManager.remove(name);
+      else {
+        try {
+          const saved = JSON.parse(localStorage.getItem('settings_api-keys') || '{}');
+          delete saved[name];
+          localStorage.setItem('settings_api-keys', JSON.stringify(saved));
+        } catch (e) { /* storage blocked */ }
+      }
+      ui.note(`Signed off. Your ${OWN_LABEL[name]} key is removed from this browser.`, 8000);
+    } else if (hasPassphrase()) {
+      forgetPassphrase();
+      if (passphraseURL) await fetch(passphraseURL, { method: 'DELETE', credentials: 'include' }).catch(() => {});
+      ui.note('Signed off. The Team Passkey is removed from this browser.', 8000);
+    }
+    showAccess();
+  }
   // names: the /keys page ids to look for, in order (the conversation's by default, OWN_LABEL).
   async function savedKey(names = Object.keys(OWN_LABEL)) {
     let saved;
@@ -2392,7 +2444,7 @@
     if (browserTop.length + browserOn.length) groups.push({ title: 'Browser', note: 'built in', voices: browserTop.concat(browserOn).map(item) });
     // Sources needing a key, in one line: a key from the Keys page adds their voices.
     const keyed = voiceSources.filter((src) => src.needsKey && !src.voices).map((src) => src.name);
-    if (keyed.length) groups.push({ title: 'With a key', voices: [], keys: true,
+    if (keyed.length) groups.push({ title: 'With an audio key', voices: [], keys: true,
       detail: `${keyed.length > 1 ? `${keyed.slice(0, -1).join(', ')} and ${keyed[keyed.length - 1]}` : keyed[0]} voices, with your own key from the Keys page.` });
     ui.setVoiceGroups(groups);
     ui.setVoiceMode(voiceMode);
@@ -2706,8 +2758,7 @@
         console.warn('[voice-chat] speech to text through the bridge failed:', err.message);
         if (mode === 'listening') ui.user('');
         if (err.passphrase) { // The Worker's: once it's entered, what's said next goes through
-          passInMemory = ''; passJustTraded = false;
-          try { localStorage.removeItem(PASS_SET_KEY); } catch (e) { /* storage blocked */ }
+          forgetPassphrase();
           ui.note(err.message, 12000);
           ui.askPassphrase();
         } else ui.note(`Couldn’t turn what you said into text: ${err.message}`, 8000);
@@ -3350,13 +3401,14 @@
         ? (isLocal ? 'I can’t reach the local bridge. Start it with: node engine/server/local-bridge.mjs' : 'I can’t reach the server right now.')
         : err.message;
       const ownFailed = ownKey;
-      if (ownFailed) { failedOwnKeys.add(ownFailed.key); ownKey = null; }
+      if (ownFailed) { failedOwnKeys.add(ownFailed.key); ownKey = null; showAccess(); }
       // The site's keys all failed, this visitor has no passphrase, or their own key failed: answer with their (next)
       // saved key from the Keys page.
       const own = ownFailed || err.keys || (err.passphrase && !hasPassphrase()) ? await savedKey() : null;
       endRun(thisRun, 'error', msg);
       if (own) {
         ownKey = own;
+        showAccess();
         ui.note(err.passphrase ? `Using your ${OWN_LABEL[own.name]} key from the Keys page.` : `${msg} Trying your ${OWN_LABEL[own.name]} key from the Keys page.`, 12000);
         retry = true;
       } else {
@@ -3369,8 +3421,7 @@
           // The passphrase (if any) didn't work: forget it, and ask the question again once a new one is entered. Refused
           // right after a trade means the cookie isn't sent here, so the next one is kept in memory instead.
           if (passJustTraded) passCookieFailed = true;
-          passInMemory = ''; passJustTraded = false;
-          try { localStorage.removeItem(PASS_SET_KEY); } catch (e) { /* storage blocked */ }
+          forgetPassphrase();
           lockedText = asked && asked.role === 'user' ? asked.content : '';
           ui.askPassphrase();
         } else enqueueSpeech(`Sorry, I couldn’t reach ${shownName()} just then.`);
