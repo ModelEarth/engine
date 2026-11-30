@@ -54,10 +54,13 @@
 
    Moving it (in #fullscreen, not where the page places it): a swipe on the circle sends it the way it went, to the right
    half of #fullscreen, back to the center, or into a corner as a small talk icon: the upper left, the lower left, or
-   the lower right after the voice widget's ⚙ (its slot "talk"). The swipe icon after "Tap the circle, then answer out
+   the lower right before the voice widget's ⚙ (its slot "talk"). The swipe icon after "Tap the circle, then answer out
    loud" sends it to the right and back. A tap on the talk icon brings the circle back, and a swipe on it moves it to
    another corner. Where it is stays for the next visit (localStorage). Pages can make room: profile/footprint's map
    panel moves down below the icon in the upper left (footprint-map.css).
+   A page where the circle isn't large at first starts with the icon: data-talk-icon on the circle's div or on
+   #fullscreen names the corner, lower-right when empty (profile/trade/advantage/, by localsite.js initFullscreenTalk).
+   The widget's "Enable voice" (its voice-chat:enable event) then brings the circle back, as a tap on the icon does.
 
    Page actions (localsite.js registerPageTool, run from an action tag in Claude's reply): show_voices, hide_voices,
    show_commands, hide_commands, move_talk_circle, show_impact_map, hide_impact_map, show_impact_tables and hide_impact_tables. set_voices, which turns voices on or off, is the widget's own (voice-chat.js), and
@@ -199,6 +202,9 @@
     else commands().then((set) => { if (!set.isOpen()) window.miniNavClosed?.(set.el); }).catch(() => {});
     loadTrivia().catch((e) => console.warn("[talk-circle] trivia", e));
     if (!area.isConnected) (opts.parent || document.body).append(area);
+    // Starting as the talk icon (data-talk-icon), whatever this browser last chose; a move from it is kept as usual.
+    const startIcon = area.dataset.talkIcon ?? fullscreenOf()?.dataset.talkIcon;
+    if (startIcon != null && movable()) pos = CORNERS.includes(startIcon) ? startIcon : "lower-right";
     // The voice widget's events don't bubble up from its target (#fullscreen), so they're heard capturing.
     document.addEventListener("voice-chat:state", (e) => {
       const st = e.detail?.state;
@@ -227,6 +233,7 @@
     document.addEventListener("voice-chat:pause", () => { if (zone?.dataset.state === "listening") setState("listening"); }, true);
     document.addEventListener("voice-chat:voices", (e) => showVoices(e.detail?.choices), true);
     document.addEventListener("voice-chat:start", endVoices, true);
+    document.addEventListener("voice-chat:enable", () => { if (docked()) moveTo(fullPos); }, true); // "Enable voice"
     document.addEventListener("voice-chat:end", () => { if (voicesAsked) { voicesAsked = false; endVoices(); } }, true);
     // The question showing when the conversation ended stays, in full, rather than the one the farewell's small circle
     // offered. A fresh TALK_MS passes before the next one.
@@ -890,7 +897,7 @@
     swipeIcon.title = back ? "Move the circle back to the middle, or swipe the circle to move it" : "Move the circle to the right, or swipe the circle to move it, or into a corner";
     swipeIcon.setAttribute("aria-label", back ? "Move the circle to the middle" : "Move the circle to the right");
   }
-  // The talk icon in its corner of #fullscreen, or in the lower right after the voice widget's ⚙ (its slot "talk").
+  // The talk icon in its corner of #fullscreen, or in the lower right before the voice widget's ⚙ (its slot "talk").
   function placeDock(show) {
     if (!dock) return;
     dock.hidden = !show;
@@ -978,12 +985,18 @@
   // Settings), or on a site with a backend for Claude's replies, as localsite.js agentsLocal() allows the voice widget.
   const localView = () => typeof window.agentsLocal === "function" ? window.agentsLocal()
     : location.host.includes("localhost") || backend() || [location.search, location.hash].some((p) => new URLSearchParams(p.slice(1)).get("view") === "local");
+  const UNIVERSAL = SCRIPT ? new URL("../talk-circle.yaml", SCRIPT).href : new URL("/engine/talk-circle.yaml", location.href).href;
   function auto() {
     const host = document.querySelector("[data-talk-circle]");
     if (!host || zone) return;
     if (host.hasAttribute("data-talk-local") && !localView()) { host.remove(); return; }
     init({ area: host });
-    load(host.dataset.talkCircle || "talk-circle.yaml").catch((err) => console.warn("Talk circle:", err.message));
+    // A page's own questions take the place of the universal ones (engine/talk-circle.yaml), which show if they can't be read.
+    const file = new URL(host.dataset.talkCircle || "talk-circle.yaml", location.href).href;
+    load(file).catch((err) => {
+      console.warn("Talk circle:", err.message);
+      if (file !== UNIVERSAL) return load(UNIVERSAL);
+    }).catch((err) => console.warn("Talk circle:", err.message));
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", auto);
   else auto();

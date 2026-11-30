@@ -143,7 +143,7 @@ html.talk-circle-talking .talk-circle-hide { opacity: 0; visibility: hidden; }
 .talk-circle-swipe[data-dir="left"] svg { transform: scaleX(-1); }
 .talk-circle-swipe:hover { background: rgba(255, 255, 255, 0.18); }
 .talk-circle-swipe:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
-/* The talk icon: the circle sent to a corner of #fullscreen, 52px, or 38px in the voice widget's row after its ⚙
+/* The talk icon: the circle sent to a corner of #fullscreen, 52px, or 38px in the voice widget's row before its ⚙
    (voice-chat.js slot "talk"). Its ring takes the circle's colors. A tap brings the circle back. */
 .talk-circle-dock {
   --talk-ring: rgba(150, 215, 255, 0.8); --talk-glow: rgba(90, 170, 255, 0.4);

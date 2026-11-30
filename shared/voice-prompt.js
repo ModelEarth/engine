@@ -139,12 +139,23 @@ ${JSON.stringify(tools)}
 - The tag must be valid JSON on a single line and is never spoken. Then speak as usual, saying briefly what is now on screen.
 - The time now is about ${new Date().toISOString().slice(0, 13)}:00Z (UTC), for times such as tomorrow or tonight.`;
 
+// The person's time zone (the request's "timeZone", the browser's IANA name such as America/New_York) and the local
+// time there, worked out here rather than taken from the page. Nothing when it isn't a time zone this runtime knows.
+function clockRules(timeZone) {
+  if (typeof timeZone !== 'string' || !/^[A-Za-z][A-Za-z0-9_+\-]*(\/[A-Za-z0-9_+\-]+){0,2}$/.test(timeZone) || timeZone.length > 64) return '';
+  try {
+    const now = new Date().toLocaleString('en-US', { timeZone, weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+    return `\n\nThe person's time zone is ${timeZone}, where it's now ${now}. Use it for the time of day, dates and times such as tonight or tomorrow.`;
+  } catch { return ''; }
+}
+
 /** The system prompt for one request. output: { conversation, important, sets } from the page's Text Output choices.
-    page: the path (and hash) of the page the person is on. voice: the voices (voiceRules). tools: the page's actions (pageTools). */
-export function systemPrompt(output, page, voice, tools) {
+    page: the path (and hash) of the page the person is on. voice: the voices (voiceRules). tools: the page's actions (pageTools).
+    timeZone: the person's time zone (clockRules). */
+export function systemPrompt(output, page, voice, tools, timeZone) {
   const path = pagePath(page);
   const actions = pageTools(tools);
-  return SYSTEM_PROMPT + (path ? pageRules(path) : '') + (actions.length ? actionRules(actions) : '') + voiceRules(voice)
+  return SYSTEM_PROMPT + (path ? pageRules(path) : '') + clockRules(timeZone) + (actions.length ? actionRules(actions) : '') + voiceRules(voice)
     + (output?.conversation === false ? QUIET_RULES : '')
     + (output?.important === true ? IMPORTANT_RULES : '') + (output?.sets === true ? WORD_SET_RULES : '');
 }
