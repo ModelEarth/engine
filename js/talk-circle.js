@@ -132,14 +132,15 @@
   let arrows = null; // The song arrows, with the clip's source between them
   // Where the circle is in #fullscreen (moveTo): center, right, or a small talk icon (dock) in a corner. fullPos is
   // where a tap on the icon brings it back to. swipeIcon: the button after the hint that sends it right and back.
+  // A corner is kept for the next page load, but the right isn't: the circle starts centered, and goes right on its
+  // own only while the bean's panel or page tabs (#infoTabs) are open, returning to the center as they close.
   const POSITIONS = ["center", "right", "upper-left", "lower-left", "lower-right"];
   const CORNERS = ["upper-left", "lower-left", "lower-right"];
   const POS_KEY = "talkCirclePosition";
   let pos = "center", fullPos = "center", dock = null, swipeIcon = null;
   try {
     const saved = JSON.parse(localStorage.getItem(POS_KEY) || "{}");
-    if (POSITIONS.includes(saved.pos)) pos = saved.pos;
-    if (["center", "right"].includes(saved.full)) fullPos = saved.full;
+    if (CORNERS.includes(saved.pos)) pos = saved.pos;
   } catch (e) { /* Not kept in this browser */ }
 
   function el(tag, attrs = {}, ...children) {
@@ -799,8 +800,9 @@
     const d = Math.round(Math.min(r.width - 32, r.height - 32 - rest, TALK_MAX));
     area.style.setProperty("--talk-d", `${d}px`);
     // On the right: centered in the right half when there's room, else as far right as it fits with the voice buttons.
+    // Also while the lower-left panel is open (beanRight), without changing its own position.
     let shift = 0;
-    if (pos === "right" && movable() && !area.classList.contains("talk-circle-side")) {
+    if ((pos === "right" || beanRight) && movable() && !area.classList.contains("talk-circle-side")) {
       const row = shows(voicesRow) ? voicesRow.offsetWidth : 0;
       shift = Math.max(0, Math.min(r.width / 4, (r.width - 32 - Math.max(d, row)) / 2));
     }
@@ -831,12 +833,24 @@
     area.style.setProperty("--talk-h", `${Math.round(s.height)}px`);
     return s.width > TALK_MIN && placeCentered();
   }
-  // The lower-left panel (#beanPanel, localsite.js), while it's open over the page (<html> .beanPanelOpen): its box,
-  // which the circle moves up to clear. Its voice buttons hide meanwhile (talk-circle.css).
+  // The lower-left panel (#beanPanel, localsite.js), while it's open over the page (<html> .beanPanelOpen): its box.
+  // The circle goes to its right position meanwhile (beanRight, placeCentered), and back once the panel closes. Where
+  // it can't move (a page that places it, opts.place), or the panel still reaches under it on the right (narrow
+  // windows), it moves up to clear the panel instead (liftAbove), with its voice buttons hidden (talk-circle.css).
+  let beanRight = false;
   function beanPanel() {
     const panel = document.documentElement.classList.contains("beanPanelOpen") && document.getElementById("beanPanel");
     const r = panel && panel.getBoundingClientRect();
     return r && r.height > 0 && r.top < window.innerHeight ? r : null;
+  }
+  // Whether the circle, where placeCentered put it, is within 16px of the panel's right edge. Its place before the
+  // translate (offsetLeft and --talk-shift), since the translate is still moving.
+  function overPanel(panel) {
+    const base = area.offsetParent?.getBoundingClientRect();
+    if (!base) return true;
+    const d = parseFloat(area.style.getPropertyValue("--talk-d")) || slot.offsetHeight;
+    const shift = parseFloat(area.style.getPropertyValue("--talk-shift")) || 0;
+    return base.left + area.offsetLeft + area.offsetWidth / 2 + shift - d / 2 < panel.right + 16;
   }
   // Up, by --talk-lift, until the circle and what's stacked below it (project/care: the title) are 16px above the open
   // panel, and the circle smaller, down to TALK_MIN, when there isn't room for them above the panel in the area.
@@ -856,15 +870,20 @@
   function place() {
     if (!area) return;
     const panel = beanPanel();
-    area.classList.toggle("talk-circle-bean", !!panel);
     area.style.removeProperty("--talk-lift");
     const corner = docked();
     const side = pageTabsOpen() && !corner;
+    beanRight = !!panel && !corner && !side && movable();
+    const lift = !!panel && !beanRight;
+    area.classList.toggle("talk-circle-bean", lift);
     area.classList.toggle("talk-circle-side", side);
     area.classList.toggle("talk-circle-movable", movable());
     syncInfo();
-    const room = !corner && (side ? placeSide : opts.place || placeCentered)(area) && (panel || fitVoices());
-    if (room && panel) liftAbove(panel);
+    const room = !corner && (side ? placeSide : opts.place || placeCentered)(area) && (lift || fitVoices());
+    if (room && beanRight && overPanel(panel)) {
+      area.classList.add("talk-circle-bean");
+      liftAbove(panel);
+    } else if (room && lift) liftAbove(panel);
     const on = !!room && questions.length > 0;
     placeDock(corner && questions.length > 0);
     if (on) {

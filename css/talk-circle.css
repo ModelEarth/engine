@@ -9,8 +9,8 @@
    else is in the area, stacked below it, stays put. Hidden (talk-circle.js place) hides the circle only, keeping its
    size, so it can be sized to fit before it shows. */
 .talk-circle-slot { flex: none; display: flex; align-items: center; justify-content: center; width: var(--talk-d, 400px); height: var(--talk-d, 400px); }
-/* Moved up (--talk-lift) above the open lower-left panel (#beanPanel), with its voice buttons hidden (talk-circle.js liftAbove). */
-/* Moved right too (--talk-shift) while sent to the right (talk-circle.js moveTo). */
+/* Moved right (--talk-shift) while sent to the right (talk-circle.js moveTo) or while the lower-left panel (#beanPanel) is
+   open, else moved up (--talk-lift) above that panel, with its voice buttons hidden (talk-circle.js liftAbove). */
 .talk-circle-area { translate: var(--talk-shift, 0px) calc(-1 * var(--talk-lift, 0px)); transition: translate 0.6s ease; }
 .talk-circle-area.talk-circle-bean > .talk-circle-voices { display: none; }
 .talk-circle-area[hidden] { display: flex; }
