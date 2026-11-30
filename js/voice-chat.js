@@ -3225,6 +3225,7 @@
     if (place) place.then(askClaude); else askClaude();
   }
 
+  const pageNameNow = () => { try { return typeof window.pageTabName === 'function' ? String(window.pageTabName() || '') : ''; } catch (e) { return ''; } };
   const localTimeZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; } };
   async function askClaude() {
     clearTimeout(idleTimer);
@@ -3354,7 +3355,8 @@
           ...(passphrase() && { 'x-team-passphrase': passphrase() }) },
         // page: where the person is on the site, so Claude can tell what they're looking at. tools: what it can change there.
         // timeZone: the browser's (such as America/New_York), for the local time of day and dates (voice-prompt.js clockRules).
-        body: JSON.stringify({ messages: history, page: location.pathname + location.hash, timeZone: localTimeZone(), tab: tabId, voice: voiceContext(), output: { conversation: textOut.conversation, important: textOut.important, sets: textOut.words && textOut.sets && !wordField.off }, ...(tools.length && { tools }) }),
+        // pageName: the page's short name (localsite.js pageTabName(), as on the mini nav pill's first tab), such as "Trade Flows".
+        body: JSON.stringify({ messages: history, page: location.pathname + location.hash, pageName: pageNameNow(), timeZone: localTimeZone(), tab: tabId, voice: voiceContext(), output: { conversation: textOut.conversation, important: textOut.important, sets: textOut.words && textOut.sets && !wordField.off }, ...(tools.length && { tools }) }),
       });
       if (!res.ok || !res.body) {
         const body = await res.json().catch(() => ({}));

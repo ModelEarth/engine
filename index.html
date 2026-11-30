@@ -457,8 +457,9 @@ tbody tr td:nth-child(2) {
      puts the Earth map (#mainEarthDisplay) in it, with this play/pause button at its lower right.
      On localhost, in dev mode or on a site with a backend for Claude's replies, such as cloud.model.earth
      (data-voice="local", localsite.js agentsLocal()), localsite.js adds the voice widget's controls in its lower right, and the
-     talk circle (data-talk-local, js/talk-circle.js) shows over the map with the questions in talk-circle.yaml. -->
-<div id="fullscreen" style="position:relative" data-voice="local">
+     talk circle (data-talk-local, js/talk-circle.js) shows over the map with the questions in talk-circle.yaml.
+     data-earth-background: the Earth map is this page's own background, which the mini nav pill's first tab brings back. -->
+<div id="fullscreen" style="position:relative" data-voice="local" data-earth-background>
 <div id="earthPlayPauseButton" class="earthPlay playPauseButton" role="button" tabindex="0" title="Play" aria-label="Play"><i class="material-icons play-pause-icon" aria-hidden="true">play_arrow</i></div>
 <div class="engine-talk" data-talk-circle="talk-circle.yaml" data-talk-local></div>
 </div>

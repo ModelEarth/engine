@@ -75,10 +75,16 @@ export function pageFile(page) {
   return /\.[a-z0-9]+$/i.test(path) ? path : path + '/index.html';
 }
 
-// Where the person is, from the request's "page" field: what they're looking at as they talk.
-const pageRules = (path) => `
+/** The page's short name (the request's "pageName", localsite.js pageTabName(), such as "Trade Flows"), checked and capped. */
+export function pageName(name) {
+  if (typeof name !== 'string') return '';
+  return name.replace(/[^\p{L}\p{N} &'.,()\-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+}
 
-Where the person is: they're looking at this website's page ${path} as they talk to you.
+// Where the person is, from the request's "page" field (and "pageName"): what they're looking at as they talk.
+const pageRules = (path, name) => `
+
+Where the person is: they're looking at this website's page ${name ? `"${name}" (${path})` : path} as they talk to you.${name ? ` Call it ${name} when you mention it.` : ''}
 - Questions about "this page", "the current page", "this map", "here", "what I'm looking at", or anything shown on screen, without naming another page, are about that page. Answer about it directly, without asking which page they mean.
 - The path says which page it is, and the part after # holds its current settings (such as the state, view or report chosen), so tell them about what they're seeing now.
 - For questions about the site in general, or about another page, answer as usual.`;
@@ -151,11 +157,11 @@ function clockRules(timeZone) {
 
 /** The system prompt for one request. output: { conversation, important, sets } from the page's Text Output choices.
     page: the path (and hash) of the page the person is on. voice: the voices (voiceRules). tools: the page's actions (pageTools).
-    timeZone: the person's time zone (clockRules). */
-export function systemPrompt(output, page, voice, tools, timeZone) {
+    timeZone: the person's time zone (clockRules). name: the page's short name (pageName). */
+export function systemPrompt(output, page, voice, tools, timeZone, name) {
   const path = pagePath(page);
   const actions = pageTools(tools);
-  return SYSTEM_PROMPT + (path ? pageRules(path) : '') + clockRules(timeZone) + (actions.length ? actionRules(actions) : '') + voiceRules(voice)
+  return SYSTEM_PROMPT + (path ? pageRules(path, pageName(name)) : '') + clockRules(timeZone) + (actions.length ? actionRules(actions) : '') + voiceRules(voice)
     + (output?.conversation === false ? QUIET_RULES : '')
     + (output?.important === true ? IMPORTANT_RULES : '') + (output?.sets === true ? WORD_SET_RULES : '');
 }
