@@ -1299,8 +1299,8 @@
             </div>
             <div class="play-row">
               <span class="play-label" aria-hidden="true"><span class="ctl-label">Play</span></span>
-              <slot name="play"><button class="kb playPauseButton" type="button" title="Pause Claude" aria-label="Pause Claude" aria-pressed="false">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6v12M15 6v12"/></svg>
+              <slot name="play"><button class="kb playPauseButton" type="button" title="Nothing playing" aria-label="Nothing playing" aria-pressed="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
               </button></slot>
             </div>
           </div></div>
@@ -1710,13 +1710,18 @@
       },
       setPaused(audio, motion, listening) {
         toggleLabel(audioBtn, audio, 'voice'); toggleLabel(motionBtn, motion, 'motion');
-        const held = audio || motion || listening, t = `${held ? 'Resume' : 'Pause'} ${shownName()}`;
+        const held = audio || motion || listening;
         // While paused, the Conversation box shows (even with Important Text off), so its ⋯ menu can be reached.
         importantCap.classList.toggle('pinned', held);
         importantCap.hidden = !held && !importantText.textContent;
         if (!held) showMenu(null);
-        ownPlay.setAttribute('aria-pressed', String(held)); ownPlay.title = t; ownPlay.setAttribute('aria-label', t);
-        ownPlay.querySelector('path').setAttribute('d', held ? 'M8 5.5v13l10.5-6.5z' : 'M9 6v12M15 6v12');
+      },
+      /** The widget's own play button: pause while Claude is listening, thinking or speaking ('playing'), play while
+       *  that's paused ('held'), and play when nothing is under way ('idle'), where a click does nothing. */
+      setPlay(state) {
+        const t = state === 'playing' ? `Pause ${shownName()}` : state === 'held' ? `Resume ${shownName()}` : 'Nothing playing';
+        ownPlay.setAttribute('aria-pressed', String(state === 'held')); ownPlay.title = t; ownPlay.setAttribute('aria-label', t);
+        ownPlay.querySelector('path').setAttribute('d', state === 'playing' ? 'M9 6v12M15 6v12' : 'M8 5.5v13l10.5-6.5z');
       },
       /** The settings panel's Agent section, a line each: which agent, how it answers, what it's doing, what it used. */
       setAgent(name, via, status, usage) {
@@ -1845,7 +1850,7 @@
     removeKokoro: () => removeKokoroWeb(),
     audio() { setAudioPaused(!audioPaused); },
     motion() { setMotionPaused(!motionPaused); },
-    hold() { hold(!(audioPaused || motionPaused || listenPaused)); }, // the widget's own play button
+    hold() { if (playForClaude()) hold(!(audioPaused || motionPaused || listenPaused)); }, // the widget's own play button, idle with nothing under way
     playAdopted() { syncPlayButton(); },
     panelOpened() { checkAgent(); loadVoices(); showAccess(); },
     signoff: () => signoff(),
@@ -1936,6 +1941,8 @@
   // label go back to the page's, including any change the page made to them meanwhile.
   let ownPlay = null, pagePlay = null;
   function syncPlayButton() {
+    const active = playForClaude(), paused = audioPaused || motionPaused || listenPaused;
+    ui.setPlay?.(!active ? 'idle' : paused ? 'held' : 'playing'); // The widget's own, when the page has none
     const btn = ui.play, icon = btn && btn.querySelector('.material-icons');
     if (!icon) return;
     if (!ownPlay || icon.textContent !== ownPlay.icon || btn.title !== ownPlay.title) pagePlay = { icon: icon.textContent, title: btn.title, label: btn.getAttribute('aria-label') };
