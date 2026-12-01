@@ -1,46 +1,117 @@
 /* Trivia's card (engine/js/trivia.js): the question, its choices, the score and the clip. In localsite's page tabs it
-   takes their colors (--pt-*), light or dark. */
+   takes their colors (--pt-*), light or dark, with the accent and choice colors of the page's theme
+   (localsite/css/themes/: --accent and --notion-*-text), each choice in a color of its own. */
 .trivia-card {
   --tv-ink: var(--pt-ink, #0b0b0b);
   --tv-ink-2: var(--pt-ink-2, #52514e);
   --tv-muted: var(--pt-muted, #6f6e69);
   --tv-grid: var(--pt-grid, rgba(11, 11, 11, 0.12));
-  --tv-accent: var(--pt-accent, #2a78d6);
-  --tv-right: #1f8a4c;
-  --tv-wrong: #c2412d;
-  margin: 0 0 22px; padding: 14px 16px 16px; border: 1px solid var(--tv-grid); border-radius: 12px;
+  --tv-accent: var(--accent, var(--pt-accent, #2a78d6));
+  --tv-right: var(--notion-green-text, #1f8a4c);
+  --tv-wrong: var(--notion-red-text, #c2412d);
+  --tv-c1: var(--notion-blue-text, #2563a8);
+  --tv-c2: var(--notion-purple-text, #7c4dbd);
+  --tv-c3: var(--notion-orange-text, #c96432);
+  --tv-c4: var(--notion-yellow-text, #b8860b);
+  --tv-c5: var(--notion-pink-text, #b5426e);
+  --tv-c6: var(--notion-brown-text, #8c5e3c);
+  position: relative; overflow: hidden;
+  margin: 0 0 22px; padding: 16px 18px 18px; border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--tv-accent) 35%, var(--tv-grid));
+  background:
+    radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--tv-c2) 16%, transparent), transparent 60%),
+    radial-gradient(90% 80% at 0% 100%, color-mix(in srgb, var(--tv-c1) 14%, transparent), transparent 60%),
+    linear-gradient(135deg, color-mix(in srgb, var(--tv-accent) 10%, transparent), transparent 70%);
+  box-shadow: 0 10px 30px -18px color-mix(in srgb, var(--tv-accent) 60%, transparent);
   color: var(--tv-ink-2); font-size: 15px; line-height: 1.45;
 }
 body.dark .trivia-card, :root[data-theme="dark"] .trivia-card { --tv-right: #5fd394; --tv-wrong: #ff8a75; }
 .trivia-card:empty { display: none; }
-.trivia-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 13px; color: var(--tv-muted); }
-.trivia-head strong { color: var(--tv-ink); font-weight: 600; }
-.trivia-q { margin: 8px 0 10px; font-size: 18px; line-height: 1.35; color: var(--tv-ink); }
-.trivia-choices { list-style: none; margin: 0 0 10px; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 6px; }
-.trivia-choice {
-  width: 100%; text-align: left; font: inherit; color: var(--tv-ink); cursor: pointer;
-  background: none; border: 1px solid var(--tv-grid); border-radius: 8px; padding: 8px 10px;
+.trivia-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; font-size: 13px; color: var(--tv-muted); }
+.trivia-head strong { display: inline-flex; align-items: center; gap: 8px; color: var(--tv-ink); font-weight: 700; font-size: 14px; letter-spacing: 0.02em; }
+.trivia-head strong::before {
+  content: "♪"; display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; font-size: 15px;
+  color: #fff; background: linear-gradient(135deg, var(--tv-accent), var(--tv-c2));
+  box-shadow: 0 2px 8px -2px color-mix(in srgb, var(--tv-accent) 70%, transparent);
 }
-.trivia-choice:hover:not(:disabled) { border-color: var(--tv-accent); }
-.trivia-choice:disabled { cursor: default; opacity: 0.6; }
-.trivia-choice[data-mark="right"] { opacity: 1; border-color: var(--tv-right); box-shadow: inset 0 0 0 1px var(--tv-right); }
-.trivia-choice[data-mark="wrong"] { opacity: 1; border-color: var(--tv-wrong); text-decoration: line-through; }
-.trivia-result { margin: 0 0 6px; font-weight: 600; }
-.trivia-result[data-mark="right"] { color: var(--tv-right); }
-.trivia-result[data-mark="wrong"] { color: var(--tv-wrong); }
-.trivia-facts { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0 0 10px; font-size: 14px; }
+.trivia-head span { padding: 2px 10px; border-radius: 999px; background: color-mix(in srgb, var(--tv-accent) 12%, transparent); color: var(--tv-ink-2); }
+.trivia-q { margin: 12px 0 14px; font-family: var(--font-headline, inherit); font-size: 20px; font-weight: 600; line-height: 1.32; color: var(--tv-ink); text-wrap: balance; }
+.trivia-choices { list-style: none; margin: 0 0 12px; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
+.trivia-choices > li:nth-child(6n+1) { --c: var(--tv-c1); }
+.trivia-choices > li:nth-child(6n+2) { --c: var(--tv-c2); }
+.trivia-choices > li:nth-child(6n+3) { --c: var(--tv-c3); }
+.trivia-choices > li:nth-child(6n+4) { --c: var(--tv-c4); }
+.trivia-choices > li:nth-child(6n+5) { --c: var(--tv-c5); }
+.trivia-choices > li:nth-child(6n+6) { --c: var(--tv-c6); }
+.trivia-choice {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; text-align: left;
+  font: inherit; font-weight: 600; color: var(--tv-ink); cursor: pointer;
+  padding: 8px 12px 8px 8px; border-radius: 12px;
+  border: 1.5px solid color-mix(in srgb, var(--c) 55%, transparent);
+  background: color-mix(in srgb, var(--c) 13%, transparent);
+  transition: transform 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease, opacity 0.3s ease;
+}
+.trivia-letter {
+  flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+  font-size: 13px; font-weight: 700; color: #fff; background: var(--c);
+}
+.trivia-choice:hover:not(:disabled) {
+  transform: translateY(-1px); background: color-mix(in srgb, var(--c) 24%, transparent);
+  box-shadow: 0 6px 16px -8px var(--c);
+}
+.trivia-choice:active:not(:disabled) { transform: translateY(0); }
+.trivia-choice:disabled { cursor: default; opacity: 0.45; }
+.trivia-choice[data-mark="right"] {
+  --c: var(--tv-right); opacity: 1; border-width: 2px; border-color: var(--tv-right);
+  background: color-mix(in srgb, var(--tv-right) 22%, transparent); box-shadow: 0 6px 18px -8px var(--tv-right);
+}
+.trivia-choice[data-mark="right"] .trivia-letter { font-size: 0; }
+.trivia-choice[data-mark="right"] .trivia-letter::after { content: "✓"; font-size: 16px; }
+.trivia-choice[data-mark="wrong"] { --c: var(--tv-wrong); opacity: 1; border-color: var(--tv-wrong); background: color-mix(in srgb, var(--tv-wrong) 14%, transparent); }
+.trivia-choice[data-mark="wrong"] .trivia-choice-text { text-decoration: line-through; }
+.trivia-choice[data-mark="wrong"] .trivia-letter { font-size: 0; }
+.trivia-choice[data-mark="wrong"] .trivia-letter::after { content: "✕"; font-size: 14px; }
+.trivia-result { margin: 0 0 8px; font-weight: 700; }
+.trivia-result[data-mark="right"] {
+  font-family: var(--font-headline, inherit); font-size: 34px; line-height: 1.1; letter-spacing: -0.01em; color: var(--tv-right);
+  animation: trivia-pop 0.5s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+.trivia-result[data-mark="wrong"] { font-size: 17px; color: var(--tv-wrong); animation: trivia-shake 0.4s ease both; }
+@keyframes trivia-pop { 0% { transform: scale(0.6); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes trivia-shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+.trivia-facts {
+  display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 0 0 10px; padding: 10px 12px; font-size: 14px;
+  border-radius: 10px; background: color-mix(in srgb, var(--tv-accent) 7%, transparent);
+}
 .trivia-facts dt { color: var(--tv-muted); }
 .trivia-facts dd { margin: 0; color: var(--tv-ink); }
-.trivia-clip, .trivia-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.trivia-clip, .trivia-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .trivia-btn {
-  font: inherit; font-size: 14px; cursor: pointer; color: var(--tv-ink);
-  background: none; border: 1px solid var(--tv-grid); border-radius: 999px; padding: 5px 12px;
+  font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; color: var(--tv-ink);
+  background: color-mix(in srgb, var(--tv-ink) 4%, transparent); border: 1px solid var(--tv-grid); border-radius: 999px; padding: 6px 14px;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.15s ease;
 }
-.trivia-btn:hover { border-color: var(--tv-accent); }
-.trivia-primary { background: var(--tv-accent); border-color: var(--tv-accent); color: #fff; }
+.trivia-btn:hover { border-color: var(--tv-accent); background: color-mix(in srgb, var(--tv-accent) 10%, transparent); }
+/* Left of the Clip button while the clip is looked up and loads, until it plays (trivia.js loading) */
+.trivia-spinner { flex: none; box-sizing: border-box; width: 18px; height: 18px; border-radius: 50%;
+  border: 2px solid var(--tv-grid); border-top-color: var(--tv-accent); animation: trivia-spin 0.8s linear infinite; }
+@keyframes trivia-spin { to { transform: rotate(360deg); } }
+.trivia-primary {
+  color: #fff; border-color: transparent; padding: 7px 18px;
+  background: linear-gradient(135deg, var(--tv-accent), color-mix(in srgb, var(--tv-accent) 60%, var(--tv-c2)));
+  box-shadow: 0 6px 16px -8px var(--tv-accent);
+}
+.trivia-primary:hover { border-color: transparent; background: linear-gradient(135deg, var(--tv-accent), color-mix(in srgb, var(--tv-accent) 40%, var(--tv-c2))); transform: translateY(-1px); }
+/* Before Next question when there's an earlier question (trivia.js backArrow): a round back arrow. */
+.trivia-back { display: inline-grid; place-items: center; box-sizing: border-box; width: 34px; height: 34px; padding: 0; }
+.trivia-back svg { width: 18px; height: 18px; }
 .trivia-choice:focus-visible, .trivia-btn:focus-visible, .trivia-badge:focus-visible { outline: 2px solid var(--tv-accent); outline-offset: 2px; }
 .trivia-muted, .trivia-source { font-size: 13px; color: var(--tv-muted); }
 .trivia-problem { margin: 8px 0 0; font-size: 14px; color: var(--tv-wrong); }
+@media (prefers-reduced-motion: reduce) {
+  .trivia-spinner { animation-duration: 2.4s; }
+  .trivia-result, .trivia-choice { animation: none; transition: none; }
+}
 /* Shown beside an Apple preview while it can play, as Apple's terms ask: a link to the song in Apple Music. */
 .trivia-badge {
   display: inline-flex; flex-direction: column; justify-content: center; line-height: 1.05; text-decoration: none;
@@ -48,3 +119,37 @@ body.dark .trivia-card, :root[data-theme="dark"] .trivia-card { --tv-right: #5fd
   font: 600 14px/1.05 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 .trivia-badge small { font-size: 9px; font-weight: 400; letter-spacing: 0.02em; }
+
+/* While trivia is under way (or music plays) and the commands' page tabs (#infoTabs) are closed, the card shows at the
+   bottom of the left 2/3 of the page (talk-circle.js syncFloat), on a surface of its own in the page tabs' colors,
+   with a × that ends it. Project/goals' tabs and hero hide meanwhile (html.trivia-floating). */
+.trivia-float {
+  --pt-surface: rgba(255, 255, 255, 0.9);
+  --pt-ink: #0b0b0b;
+  --pt-ink-2: #52514e;
+  --pt-muted: #6f6e69;
+  --pt-grid: rgba(11, 11, 11, 0.12);
+  --pt-accent: #2a78d6;
+  position: fixed; z-index: 102; box-sizing: border-box; max-height: 60vh; overflow: auto;
+  left: var(--tf-left, 16px); width: var(--tf-width, calc(66.6vw - 24px)); bottom: var(--tf-bottom, 88px);
+  border-radius: 18px; background: var(--pt-surface); box-shadow: 0 12px 36px rgba(0, 0, 0, 0.22);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; text-align: left;
+}
+body.dark .trivia-float, :root[data-theme="dark"] .trivia-float {
+  --pt-surface: rgba(18, 20, 24, 0.86);
+  --pt-ink: #f4f3ef;
+  --pt-ink-2: #d4d3cc;
+  --pt-muted: #b3b2ab;
+  --pt-grid: rgba(255, 255, 255, 0.14);
+  --pt-accent: #4b93ea;
+  color-scheme: dark;
+}
+.trivia-float[hidden] { display: none; }
+.trivia-float .trivia-card { margin: 0; border: 0; border-radius: 18px; padding-right: 48px; }
+.trivia-float-close {
+  position: absolute; z-index: 1; top: 10px; right: 10px; display: grid; place-items: center; width: 30px; height: 30px; padding: 0;
+  border: 0; border-radius: 50%; background: none; color: var(--pt-ink-2); font-size: 20px; line-height: 1; cursor: pointer; opacity: 0.6;
+}
+.trivia-float-close:hover, .trivia-float-close:focus-visible { opacity: 1; background: var(--pt-grid); }
+html.trivia-floating :is(.goals-tabs, .goals-hero) { visibility: hidden; }

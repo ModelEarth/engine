@@ -52,6 +52,10 @@
 @keyframes talk-circle-ripple { 0% { transform: scale(1); opacity: 0.55; } 100% { transform: scale(1.16); opacity: 0; } }
 .talk-circle-question { font-size: clamp(24px, calc(var(--talk-d, 400px) * 0.075), 34px); line-height: 1.22; font-weight: 600; letter-spacing: -0.005em; }
 .talk-circle-hint { font-size: clamp(17px, calc(var(--talk-d, 400px) * 0.042), 20px); line-height: 1.3; color: rgba(255, 255, 255, 0.9); white-space: pre-line; }
+/* Smaller than TALK_MIN, where a page's side box allows it (talk-circle.js centered), the circle shows just its question,
+   in smaller words. */
+.talk-circle-compact .talk-circle-question { font-size: max(13px, calc(var(--talk-d, 400px) * 0.1)); line-height: 1.15; }
+.talk-circle-compact :is(.talk-circle-hint, .talk-circle-links) { display: none; }
 /* Balanced lines, so neither leaves a word alone on its last line. */
 .talk-circle-question, .talk-circle-hint { text-wrap: balance; }
 .talk-circle-hint:empty, .talk-circle-links:empty { display: none; }
@@ -63,6 +67,8 @@
   background: rgba(10, 12, 20, 0.35); color: #fff; font: inherit; font-size: 15px; line-height: 1.3; cursor: pointer; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 .talk-circle-voice small { font-size: 12px; opacity: 0.75; }
 .talk-circle-voice:hover { background: rgba(255, 255, 255, 0.16); }
+/* In light mode (body without .dark), a darker hover instead */
+body:not(.dark) .talk-circle-voice:hover { background: rgba(10, 12, 20, 0.6); }
 /* A voice that's on: a bright ring on the same dark background, 2px wide without changing the button's size. */
 .talk-circle-voice[aria-pressed="true"] { border-color: rgba(150, 215, 255, 0.95); box-shadow: inset 0 0 0 1px rgba(150, 215, 255, 0.95), 0 0 10px rgba(90, 170, 255, 0.45); }
 .talk-circle-voice:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
@@ -95,6 +101,11 @@ html.talk-circle-talking .talk-circle-hide { opacity: 0; visibility: hidden; }
    Music link beside a preview, as Apple's terms ask). They hide while the circle is small. */
 .talk-circle-slot { position: relative; }
 .talk-circle[data-music] { padding-bottom: calc(var(--talk-d, 400px) * 0.26); }
+/* The song's image (talk-circle.js showMusic: --talk-img), darkened so the white words stay readable. */
+.talk-circle[data-image] {
+  background: radial-gradient(circle, rgba(8, 14, 26, 0.55) 0%, rgba(8, 14, 26, 0.42) 60%, rgba(8, 14, 26, 0.3) 100%),
+    var(--talk-img) center 30% / cover no-repeat;
+}
 .talk-circle-arrows {
   position: absolute; left: 50%; bottom: calc(var(--talk-d, 400px) * 0.08); translate: -50% 0;
   width: min(220px, calc(var(--talk-d, 400px) * 0.6)); display: grid; grid-template-columns: 40px 1fr 40px; align-items: center; gap: 6px;
@@ -143,8 +154,11 @@ html.talk-circle-talking .talk-circle-hide { opacity: 0; visibility: hidden; }
 .talk-circle-swipe[data-dir="left"] svg { transform: scaleX(-1); }
 .talk-circle-swipe:hover { background: rgba(255, 255, 255, 0.18); }
 .talk-circle-swipe:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
-/* The talk icon: the circle sent to a corner of #fullscreen, 52px, or 38px in the voice widget's row before its ⚙
-   (voice-chat.js slot "talk"). Its ring takes the circle's colors. A tap brings the circle back. */
+/* The talk icon: the circle sent to a corner of #fullscreen, 52px at the upper left. In the lower corners it's 44px, so
+   inside its glow it looks as large as the 40px icons beside it: localsite's bean (#beanToggle) at the lower left, in its
+   place with the bean moving right of it (base.css), and the voice widget's buttons at the lower right, in its row before
+   its ⚙ (voice-chat.js slot "talk"), where its margins keep the row's height. Each is centered on the icons beside it.
+   Its ring takes the circle's colors. A tap brings the circle back. */
 .talk-circle-dock {
   --talk-ring: rgba(150, 215, 255, 0.8); --talk-glow: rgba(90, 170, 255, 0.4);
   position: absolute; z-index: 101; box-sizing: border-box; width: 52px; height: 52px; padding: 0; border-radius: 50%;
@@ -160,9 +174,11 @@ html.talk-circle-talking .talk-circle-hide { opacity: 0; visibility: hidden; }
 .talk-circle-dock:hover { background: rgba(40, 60, 90, 0.6); }
 .talk-circle-dock:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 .talk-circle-dock[data-pos="upper-left"] { top: 12px; left: 12px; }
-.talk-circle-dock[data-pos="lower-left"] { bottom: 12px; left: 12px; }
-.talk-circle-dock[data-pos="lower-right"] { bottom: 12px; right: 12px; }
+/* In a #fullscreen fixed behind the header (.fullscreen-fixed, localsite/css/base.css: project/goals, project/care), below it. */
+#fullscreen.fullscreen-fixed > .talk-circle-dock[data-pos="upper-left"] { top: calc(var(--header-h, var(--headerbar-offset, 0px)) + 12px); }
+.talk-circle-dock[data-pos="lower-left"] { bottom: 10px; left: 10px; width: 44px; height: 44px; }
+.talk-circle-dock[data-pos="lower-right"] { bottom: 10px; right: 10px; width: 44px; height: 44px; }
 /* Over the Earth map, above its date and time bar at the lower left */
 #fullscreen.earthShown > .talk-circle-dock[data-pos="lower-left"] { bottom: 64px; }
-.talk-circle-dock[slot="talk"] { position: static; width: 38px; height: 38px; }
+.talk-circle-dock[slot="talk"] { position: static; width: 44px; height: 44px; margin: -2px 0; }
 .talk-circle-dock[slot="talk"] svg { width: 20px; height: 20px; }

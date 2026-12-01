@@ -15,9 +15,12 @@
        context: "How Claude replies..."   (optional, else TALK_CONTEXT below)
        questions:
          - text: "What's a song you love?"
-   - From a page's script: TalkCircle.init({ parent, place, avoid, context }), then TalkCircle.setQuestions(list).
+   - From a page's script: TalkCircle.init({ parent, place, show, side, avoid, context }), then TalkCircle.setQuestions(list).
      place(area) positions the circle's area (a fixed area, say) and sets --talk-d, its diameter, returning whether
-     it shows. Without it, the circle is centered in its area, as large as fits, up to 440px.
+     it shows. Without it, the circle is centered in its area, as large as fits, up to 440px. show() says whether it
+     shows there. side() returns a free box on the page ({ top, left, width, height }, in the window, and min, the
+     smallest diameter it shows at there, else TALK_MIN) or null: while it returns one, the circle is centered in that
+     box instead, as beside open page tabs (placeSide).
 
    When the widget's large words start (a reply being spoken), the circle shrinks to 40% and moves to a clear part
    of its area, which the words then keep clear of (data-words-avoid). Meanwhile it shows only the start of the
@@ -42,9 +45,10 @@
    as its expand icon. While they're open, the circle moves to the space at their right (placeSide).
 
    Music trivia (TRIVIA): questions from feed/music beside this folder, asked aloud with a clip of each song (js/trivia.js).
-   The Music tab shows the question under way above its commands and feed/music/README.md, and opens when one is asked.
-   Its Play Music button closes the tabs and plays every clip in turn. Meanwhile the circle shows the song's title, with
-   its artist and year below, and round arrows near its bottom (in a fixed place, with the clip's source between them)
+   The Music tab shows the question under way above its commands and feed/music/README.md, and opens as a quiz starts.
+   With the tabs closed, the question shows at the bottom of the left 2/3 instead (syncFloat).
+   Its Play Music button closes the tabs and plays every clip in turn. Meanwhile the circle moves to its right position
+   and shows the song's image (the CSV's Image, credited in its tooltip, as during a trivia question) behind its title, with its artist and year below, and round arrows near its bottom (in a fixed place, with the clip's source between them)
    step back and forward through the songs, as the left and right arrow keys do (arrowKeys). A tap pauses and resumes.
 
    Location Impacts (the Locations tab): the Impact Map fills #fullscreen in place of the Earth map, and the impact tables
@@ -52,7 +56,7 @@
    The tab has a button for each above its README. A page without the footprint layout (engine/ and profile/footprint/
    have it) gets it, hidden, the first time one is asked for.
 
-   Moving it (in #fullscreen, not where the page places it): a swipe on the circle sends it the way it went, to the right
+   Moving it (on any page with #fullscreen, not where the page places it): a swipe on the circle sends it the way it went, to the right
    half of #fullscreen, back to the center, or into a corner as a small talk icon: the upper left, the lower left, or
    the lower right before the voice widget's ⚙ (its slot "talk"). The swipe icon after "Tap the circle, then answer out
    loud" sends it to the right and back. A tap on the talk icon brings the circle back, and a swipe on it moves it to
@@ -157,7 +161,8 @@
   const part = (name) => zone?.querySelector(`.talk-circle-${name}`);
 
   // Options: parent (where the area goes, else the body), area (an element to use as the area instead), place
-  // (see above), avoid (a selector for what the small circle keeps clear of, besides the large words), context
+  // (see above), show (whether the circle may show now, else only its talk icon in a corner, as project/goals while its
+  // tabs are open), avoid (a selector for what the small circle keeps clear of, besides the large words), context
   // (for Claude) and questions.
   function init(options = {}) {
     if (zone) return api;
@@ -469,10 +474,12 @@
     })).then(() => {
       TRIVIA.forEach((t) => window.Trivia.add(t));
       document.addEventListener("trivia:change", (e) => {
-        const set = e.detail?.question && TRIVIA.find((t) => t.id === e.detail.quiz?.set?.id);
+        const quiz = e.detail?.quiz;
+        const set = e.detail?.question && quiz?.at === 0 && !quiz.q?.again && TRIVIA.find((t) => t.id === quiz.set?.id);
         if (set && (!commandsShown() || infoTabs.selected !== set.tab)) showCommands(set.tab).catch(() => {});
         if (e.detail?.music === "start") hideCommands();
         showMusic();
+        place();
       });
       return window.Trivia;
     });
@@ -482,6 +489,32 @@
   const commandsShown = () => !!infoTabs?.isOpen() && !document.documentElement.classList.contains("mapoverlayHidden");
   function syncInfo() {
     voicesRow?.querySelector(".talk-circle-info")?.setAttribute("aria-expanded", String(commandsShown()));
+    syncFloat();
+  }
+  // While trivia is under way (or music plays) and the commands are closed, the trivia card shows at the bottom of the
+  // left 2/3 (trivia.css .trivia-float), where the page tabs go (PageTabs.box), with a × that ends it, and the circle
+  // in the space at their right (placeSide). html.trivia-floating hides project/goals' tabs and hero meanwhile.
+  let float = null, floating = false;
+  function syncFloat() {
+    const t = window.Trivia;
+    if (!t) return;
+    const quiz = t.quiz;
+    floating = (!!t.music || !!(quiz?.q && !quiz.ended)) && !commandsShown();
+    if (floating && !float) {
+      const set = TRIVIA.find((s) => s.id === (t.music?.set || quiz?.set?.id)) || TRIVIA[0];
+      const close = el("button", { type: "button", class: "trivia-float-close", "aria-label": "End trivia", title: "End trivia" }, "×");
+      close.addEventListener("click", () => { t.stopMusic(); t.end(); });
+      float = el("div", { class: "trivia-float", role: "region", "aria-label": "Trivia" }, close);
+      document.body.append(float);
+      t.card(float, set.id);
+    }
+    if (float) float.hidden = !floating;
+    document.documentElement.classList.toggle("trivia-floating", floating);
+    const b = floating && window.PageTabs?.box?.();
+    if (!b) return;
+    float.style.setProperty("--tf-left", `${Math.round(b.left)}px`);
+    float.style.setProperty("--tf-width", `${Math.round(b.width)}px`);
+    float.style.setProperty("--tf-bottom", `${Math.round(window.innerHeight - b.top - b.height)}px`);
   }
   async function showCommands(tab) {
     const set = await commands();
@@ -758,6 +791,7 @@
     music = m;
     if (!zone) return;
     zone.toggleAttribute("data-music", !!m);
+    showImage();
     arrows.hidden = !m;
     if (m) {
       showText(m.title, true);
@@ -770,7 +804,19 @@
       showText(questions[at] || "", true);
     }
     setState(zone.dataset.state);
+    if (!!m !== !!was) place();
     syncTimer();
+  }
+  // The song's image (the CSV's Image) behind the circle's words, credited in its tooltip: the song playing, else the
+  // trivia question under way.
+  function showImage() {
+    const quiz = window.Trivia?.quiz;
+    const q = music || (quiz && !quiz.over ? quiz.q : null);
+    zone.toggleAttribute("data-image", !!q?.image);
+    if (q?.image) zone.style.setProperty("--talk-img", `url("${q.image}")`);
+    else zone.style.removeProperty("--talk-img");
+    if (q?.image && q.credit) zone.title = `Image: ${q.credit}`;
+    else zone.removeAttribute("title");
   }
   function ask() {
     if (music) { window.Trivia?.toggleMusic(); return; }
@@ -789,7 +835,8 @@
   }
   // Centered in its area, as large as fits with 16px around it, up to TALK_MAX. What else the page put in the area
   // (project/care: the title) is stacked below it and centered with it, so it keeps its place beside the circle.
-  function placeCentered() {
+  const placeCentered = () => centered() >= TALK_MIN;
+  function centered() {
     const r = area.getBoundingClientRect();
     const rest = [...area.children].reduce((h, c) => {
       const box = c === slot ? 0 : c.getBoundingClientRect().height;
@@ -799,15 +846,16 @@
     }, 0);
     const d = Math.round(Math.min(r.width - 32, r.height - 32 - rest, TALK_MAX));
     area.style.setProperty("--talk-d", `${d}px`);
+    area.classList.toggle("talk-circle-compact", d < TALK_MIN);
     // On the right: centered in the right half when there's room, else as far right as it fits with the voice buttons.
-    // Also while the lower-left panel is open (beanRight), without changing its own position.
+    // Also while the lower-left panel is open (beanRight), music plays or the trivia card floats, without changing its own position.
     let shift = 0;
-    if ((pos === "right" || beanRight) && movable() && !area.classList.contains("talk-circle-side")) {
+    if ((pos === "right" || beanRight || music || floating) && movable() && !area.classList.contains("talk-circle-side")) {
       const row = shows(voicesRow) ? voicesRow.offsetWidth : 0;
       shift = Math.max(0, Math.min(r.width / 4, (r.width - 32 - Math.max(d, row)) / 2));
     }
     area.style.setProperty("--talk-shift", `${Math.round(shift)}px`);
-    return d >= TALK_MIN;
+    return d;
   }
   // In an area the page sized (opts.place), the voice buttons take their room from the circle, down to TALK_MIN, or
   // else they hide. placeCentered counts them already, with what else is in the area.
@@ -825,13 +873,14 @@
   // While page tabs are open over the left 2/3 (localsite/js/page-tabs.js), the circle's area is fixed in the space at
   // their right (PageTabs.side()), centered there as large as fits. On narrow windows there's no room, and it hides.
   const pageTabsOpen = () => !!window.PageTabs?.isOpen();
-  function placeSide() {
-    const s = window.PageTabs.side();
+  function placeSide(box) {
+    const s = box || window.PageTabs.side();
     area.style.setProperty("--talk-top", `${Math.round(s.top)}px`);
     area.style.setProperty("--talk-left", `${Math.round(s.left)}px`);
     area.style.setProperty("--talk-w", `${Math.round(s.width)}px`);
     area.style.setProperty("--talk-h", `${Math.round(s.height)}px`);
-    return s.width > TALK_MIN && placeCentered();
+    const min = box?.min || TALK_MIN;
+    return s.width > min && centered() >= min;
   }
   // The lower-left panel (#beanPanel, localsite.js), while it's open over the page (<html> .beanPanelOpen): its box.
   // The circle goes to its right position meanwhile (beanRight, placeCentered), and back once the panel closes. Where
@@ -872,14 +921,17 @@
     const panel = beanPanel();
     area.style.removeProperty("--talk-lift");
     const corner = docked();
-    const side = pageTabsOpen() && !corner;
+    syncFloat();
+    const tabsSide = (pageTabsOpen() || (floating && !!window.PageTabs)) && !corner;
+    const pageBox = !corner && !tabsSide && opts.side?.() || null;
+    const side = tabsSide || !!pageBox;
     beanRight = !!panel && !corner && !side && movable();
     const lift = !!panel && !beanRight;
     area.classList.toggle("talk-circle-bean", lift);
     area.classList.toggle("talk-circle-side", side);
     area.classList.toggle("talk-circle-movable", movable());
     syncInfo();
-    const room = !corner && (side ? placeSide : opts.place || placeCentered)(area) && (lift || fitVoices());
+    const room = !corner && (side || !opts.show || opts.show()) && (side ? () => placeSide(pageBox) : opts.place || placeCentered)(area) && (lift || fitVoices());
     if (room && beanRight && overPanel(panel)) {
       area.classList.add("talk-circle-bean");
       liftAbove(panel);
@@ -894,8 +946,9 @@
     if (!on) setSmall(false);
     syncTimer();
   }
-  // Moving the circle within #fullscreen (see the top). Pages that place the circle themselves (opts.place) keep it there.
-  const fullscreenOf = () => area?.closest("#fullscreen");
+  // Moving the circle within #fullscreen (see the top): the one it's in, else the page's (project/care, project/goals).
+  // Pages that place the circle themselves (opts.place) keep it there.
+  const fullscreenOf = () => area?.closest("#fullscreen") || (area && document.getElementById("fullscreen"));
   const movable = () => !!area && !opts.place && !!fullscreenOf();
   const docked = () => movable() && CORNERS.includes(pos);
   function moveTo(p) {

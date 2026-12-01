@@ -5,22 +5,27 @@
 
      Trivia.add({ id: "georgia-music", title: "Georgia Music", csv: "/feed/music/georgia-music-trivia-all.csv", group: "City" });
      Trivia.card(parent);                       // The current question, its choices and the score, kept up to date
-     Trivia.question({ set, group });  Trivia.answer(choice);  Trivia.end();
+     Trivia.question({ set, group });  Trivia.question({ back: true });  Trivia.answer(choice);  Trivia.end();
 
    A set's CSV has a header row. Its columns (set.columns to rename them): Question, Possible Answers (separated by |) and
-   Correct Answer, and optionally Audio Clip Lookup URL (the clip) and the set's group column (City: "Ask me about Macon").
-   The other columns, except those in set.omit (by default Audio Source, Rights / License and Reference), are facts that
+   Correct Answer, and optionally Audio Clip Lookup URL (the clip), Image (a picture of the song, by address or by path
+   from the CSV, with its Image Credit) and the set's group column (City: "Ask me about Macon"). The other columns,
+   except those in set.omit (by default Audio Source, Rights / License, Reference and Image Credit), are facts that
    Claude tells after the guess, and the card shows set.reveal of them (all, by default).
 
    Clips: an iTunes Search API address (itunes.apple.com/search) plays a 30-second preview of its best match, the original
    recording (the row's Artist and Song, not live, karaoke or a cover, nearest its Year), with an Apple Music link beside it
    as Apple's terms ask. An archive.org item, search or file, or any other audio file, plays as it is. The clip plays for
-   LEAD_S before Claude asks the question, softly under Claude's voice and while the person answers, and again from its
-   start once they've guessed. The voice widget's play-pause button pauses and resumes it.
+   LEAD_S before Claude asks the question, softening from DUCK_S as Claude starts (the question's speech is made ready
+   while the clip plays, VoiceChat.prepare), softly under Claude's voice and while the person answers, and again from its
+   start once they've guessed, after one of five sounds when the guess is wrong (playWrong). The voice widget's play-pause button pauses and resumes it. The first question is chosen
+   as the card shows, and the next one while each is under way, so its clip is downloaded and, in a Kokoro voice (no fee
+   for its use), its speech made before it's asked (readyAhead). A spinner shows where the Clip button goes until it plays.
 
    Music (Trivia.playMusic): every clip of a set in turn, from the card's Play Music button. Trivia.music is the song
-   playing, Trivia.step(1) and step(-1) move through them, and Trivia.toggleMusic() pauses and resumes. For each song,
-   Claude is consulted unspoken (VoiceChat.consult) for a mood that fits it, which sets the voice widget's colors, and,
+   playing, with its image (loaded ahead, so it shows as the song starts: the first as the card shows, the rest, nearest
+   first, as the music starts). Trivia.step(1) and step(-1) move through them, and Trivia.toggleMusic() pauses and
+   resumes. For each song, Claude is consulted unspoken (VoiceChat.consult) for a mood that fits it, which sets the voice widget's colors, and,
    when the song suits one, an Earth map view (show_earth) as its background, else the map closes (hide_earth).
 
    Claude asks each question aloud (VoiceChat.ask) with the answer and the facts sent unspoken beside it (ask's note), so it
@@ -38,20 +43,25 @@
     link.href = CSS;
     document.head.append(link);
   }
-  const LEAD_S = 8; // Seconds of the clip before the question is asked
+  const LEAD_S = 3; // Seconds of the clip before the question is asked
+  const DUCK_S = 3; // Seconds of the clip before it softens for the question, as Claude starts asking it
   const LOAD_MS = 8000; // How long a clip has to start before the question is asked without it
   const VOLUME = { lead: 1, speaking: 0.2, listening: 0.4 };
-  const COLUMNS = { question: "Question", choices: "Possible Answers", answer: "Correct Answer", clip: "Audio Clip Lookup URL" };
-  const OMIT = ["Audio Source", "Rights / License", "Reference"];
+  const COLUMNS = { question: "Question", choices: "Possible Answers", answer: "Correct Answer", clip: "Audio Clip Lookup URL", image: "Image", credit: "Image Credit" };
+  const OMIT = ["Audio Source", "Rights / License", "Reference", "Image Credit"];
   const NOT_ORIGINAL = /\b(live|karaoke|instrumental|remix|lullaby|tribute|re-?recorded|in the style|extended|acoustic|demo|cover)\b/i;
 
   const sets = new Map();
   const cards = new Set();
-  let quiz = null; // { set, list, at, right, done, group, q, over }
+  let quiz = null; // { set, list, at, right, done, group, q, next, over }. next: the question after q, readied ahead
+  // For each set, the order of a quiz and its first question, made as the set's card shows, so the first question's
+  // clip and speech are ready (readyAhead) by the time Start is pressed. A quiz of one group shuffles its own.
+  const upcoming = new Map(); // set → { list, q }
   let flow = 0; // The question being asked, so an older one's steps stop
   const audio = new Audio();
   audio.preload = "auto";
   let clip = null, phase = "", held = false, blocked = false, problem = "";
+  let loading = false; // A clip being looked up or loaded: the card shows a spinner where its Clip button goes, until it plays
   let playlist = null; // { set, list, at, src }: every clip of a set, played in turn (playMusic)
   const MOOD_WAIT_MS = 1200; // A song plays this long before Claude is asked for its mood, so quick steps past it ask nothing
 
@@ -118,17 +128,28 @@
     if (!choices.includes(row[c.answer])) choices.push(row[c.answer]);
     const num = (s) => parseFloat(s.replace(/,/g, ""));
     choices = choices.every((s) => /^-?[\d,.]+$/.test(s)) ? choices.sort((a, b) => num(a) - num(b)) : shuffle(choices);
-    const skip = new Set([c.question, c.choices, c.answer, c.clip, ...set.omit]);
+    const skip = new Set([c.question, c.choices, c.answer, c.clip, c.image, c.credit, ...set.omit]);
     const facts = Object.entries(row).filter(([k, v]) => v && !skip.has(k));
-    return { row, text: row[c.question], choices, answer: row[c.answer], clip: row[c.clip] || "", facts, picked: null };
+    const image = row[c.image] ? new URL(row[c.image], new URL(set.csv, location.href)).href : "";
+    return { row, text: row[c.question], choices, answer: row[c.answer], clip: row[c.clip] || "", image, credit: row[c.credit] || "", facts, picked: null };
   }
 
-  // The next question: of the set (else the one under way, else the first added), and of group when given.
-  async function question({ set: id, group } = {}) {
+  // The next question: of the set (else the one under way, else the first added), and of group when given. back: the
+  // one before the question showing, asked again, as is a question after it that was asked before. A question asked
+  // again (q.again) doesn't count toward the score, since its first guess did.
+  // now: from the card's buttons, so Claude stops saying the question (or reply) under way and asks this one, rather than
+  // after its reply, as when Claude itself moves on (trivia_question).
+  async function question({ set: id, group, now = false, back = false } = {}) {
     const set = sets.get(id) || quiz?.set || sets.values().next().value;
     if (!set) throw new Error("There's no trivia on this page");
     const rows = await rowsOf(set);
-    const fresh = !quiz || quiz.over || quiz.set !== set || (group != null && norm(group) !== norm(quiz.group));
+    if (back) {
+      if (!quiz || quiz.at < 1) throw new Error("There's no earlier trivia question");
+      quiz.at -= 2;
+      quiz.over = false;
+      quiz.ended = false;
+    }
+    const fresh = !back && (!quiz || quiz.over || quiz.set !== set || (group != null && norm(group) !== norm(quiz.group)));
     if (fresh) {
       let list = rows;
       if (group) {
@@ -137,21 +158,31 @@
         if (!list.length) list = rows.filter((r) => norm(r[set.group]).includes(g) || g.includes(norm(r[set.group])));
         if (!list.length) throw new Error(`There are no ${set.title} questions about ${group}. They're about ${groupsOf(set, rows).join(", ")}.`);
       }
-      quiz = { set, list: shuffle(list.slice()), at: -1, right: 0, done: 0, group: group ? list[0][set.group] : "", q: null, over: false };
+      const up = !group && upcoming.get(set);
+      upcoming.delete(set);
+      quiz = { set, list: up ? up.list : shuffle(list.slice()), at: -1, reached: -1, right: 0, done: 0, group: group ? list[0][set.group] : "",
+        q: null, next: up ? up.q : null, over: false };
     }
     if (quiz.at + 1 >= quiz.list.length) {
       quiz.over = true;
       stopClip();
+      if (now) vc()?.stop?.();
       changed();
       return `That was the last ${set.title} question: ${quiz.right} of ${quiz.done} right. Asking again starts over.`;
     }
-    quiz.q = questionOf(set, quiz.list[++quiz.at]);
+    const row = quiz.list[++quiz.at];
+    quiz.q = quiz.next?.row === row ? quiz.next : questionOf(set, row); // As readied ahead, with its choices in the same order
+    quiz.q.again = quiz.at <= quiz.reached;
+    quiz.reached = Math.max(quiz.reached, quiz.at);
     playlist = null;
     const q = quiz.q, my = ++flow;
     changed({ question: q });
     stopClip();
+    if (now) vc()?.stop?.();
+    readyAhead(q); // Already, if it was readied as the next one; else its clip and speech get ready during Claude's reply
     ask(q, my).catch((e) => console.warn("[trivia]", e));
-    clipOf(quiz.list[quiz.at + 1] && questionOf(set, quiz.list[quiz.at + 1])); // Looked up ahead
+    quiz.next = quiz.list[quiz.at + 1] ? questionOf(set, quiz.list[quiz.at + 1]) : null;
+    readyAhead(quiz.next);
     return `Question ${quiz.at + 1} of ${quiz.list.length}${quiz.group ? ` about ${quiz.group}` : ""} is shown and will be asked aloud after your reply.`;
   }
 
@@ -160,16 +191,39 @@
     await replyDone();
     if (my !== flow) return;
     phase = "lead";
+    const said = spokenOf(q);
+    vc()?.prepare?.(said); // Its speech is made while the clip loads and plays (in any voice, since it's asked now), so Claude asks it as the clip softens
+    if (q.clip) { loading = true; render(); }
     const src = await Promise.race([clipOf(q), new Promise((r) => setTimeout(() => r(null), LOAD_MS))]);
     if (my !== flow) return;
-    if (src) await play(src, my, LEAD_S);
+    if (!src && loading) { loading = false; render(); } // No clip found, or not in time
+    if (src) await Promise.race([preload(src), new Promise((r) => setTimeout(r, LOAD_MS))]); // Its download, if under way
     if (my !== flow) return;
-    phase = "before";
+    if (src) {
+      const soften = () => { if (phase === "lead" && audio.currentTime >= DUCK_S) { phase = "cue"; duck(); } };
+      audio.addEventListener("timeupdate", soften);
+      await play(src, my, LEAD_S);
+      audio.removeEventListener("timeupdate", soften);
+    }
+    if (my !== flow) return;
+    phase = "cue";
     duck();
     const v = vc();
-    if (typeof v?.ask !== "function") return;
+    if (typeof v?.ask !== "function") { phase = "before"; duck(); return; }
+    v.ask(said, null, note(q));
+  }
+  // What Claude says to ask a question: it, then its choices.
+  function spokenOf(q) {
     const choices = q.choices.length > 1 ? `${q.choices.slice(0, -1).join(", ")}, or ${q.choices.at(-1)}?` : "";
-    v.ask(`${q.text} ${choices}`.trim(), null, note(q));
+    return `${q.text} ${choices}`.trim();
+  }
+  // A question to be asked soon, readied now: its clip found and its audio downloaded (preload), and, in a voice with no
+  // fee for its use (Kokoro, VoiceChat.prepare's freeOnly), its speech made, since it may not be asked.
+  function readyAhead(q) {
+    if (!q) return;
+    clipOf(q).then((src) => src && preload(src));
+    preloadImage(q.image);
+    vc()?.prepare?.(spokenOf(q), { freeOnly: true });
   }
   const replyDone = () => new Promise((resolve) => {
     const busy = () => ["thinking", "speaking"].includes(vc()?.state);
@@ -183,7 +237,7 @@
     const facts = q.facts.map(([k, v]) => `${k}: ${v}`).join("; ");
     return `(From the page, not spoken: a trivia question from ${set.about || set.title}, number ${quiz.at + 1} of ${quiz.list.length}${quiz.group ? `, about ${quiz.group}` : ""}. `
       + `The page shows it with its choices${q.clip ? " and plays a clip of it" : ""}. The answer is "${q.answer}". About it: ${facts}. `
-      + `Score before this question: ${quiz.right} of ${quiz.done}. When I answer, say warmly in a sentence or two whether I'm right, `
+      + `${q.again ? "It's asked again, so this guess doesn't change the score. " : ""}Score before this question: ${quiz.right} of ${quiz.done}. When I answer, say warmly in a sentence or two whether I'm right, `
       + `with the answer and one fact about it, and write the trivia_answer action with the choice I picked, exactly as listed. `
       + `Don't give the answer before I guess. If I ask to hear the question or the choices again, repeat them. Then ask whether I'd like `
       + `another; for yes, write the trivia_question action, and when I'm done, the trivia_end action and my score.)`;
@@ -197,15 +251,21 @@
     const match = q.choices.find((c) => norm(c) === said)
       || (said && q.choices.filter((c) => norm(c).includes(said) || said.includes(norm(c))).length === 1
         && q.choices.find((c) => norm(c).includes(said) || said.includes(norm(c))));
-    if (!q.picked) {
+    const first = !q.picked;
+    if (first) {
       q.picked = match || String(choice || "").trim() || "—";
-      quiz.done++;
-      if (q.picked === q.answer) quiz.right++;
+      if (!q.again) {
+        quiz.done++;
+        if (q.picked === q.answer) quiz.right++;
+      }
     }
-    flow++;
+    const my = ++flow;
     phase = "after";
     changed();
-    clipOf(q).then((src) => src && quiz?.q === q && play(src, flow, 0, true));
+    const wrong = first && q.picked !== q.answer;
+    if (wrong) audio.pause();
+    (wrong ? playWrong() : Promise.resolve()).then(() => clipOf(q))
+      .then((src) => src && quiz?.q === q && my === flow && play(src, my, 0, true));
     return `${q.picked === q.answer ? "Right" : "Not quite"}: the answer is ${q.answer}. ${quiz.right} of ${quiz.done} right.`;
   }
 
@@ -215,6 +275,7 @@
     playlist = null;
     if (!quiz) return "There's no trivia under way.";
     quiz.over = true;
+    quiz.ended = true;
     changed();
     return `Trivia ended: ${quiz.right} of ${quiz.done} right.`;
   }
@@ -222,6 +283,28 @@
   // ---- Clips
   const clips = new Map(); // Lookup address: a promise of { src, kind, link, label }, or null
   const found = new Map(); // Lookup address: its clip, once found
+  // A clip's audio downloaded ahead into memory (an object URL), so it plays at once rather than after seconds of
+  // loading: the first question's as its card shows, and the next question's while this one is under way. Apple's
+  // previews and archive.org allow it; a host that doesn't (CORS) streams as before. The last AUDIO_MAX are kept.
+  const audioData = new Map(); // clip address (src.src) → { ready: Promise of the object URL, or null; url }
+  const AUDIO_MAX = 3;
+  function preload(src) {
+    if (!src?.src) return Promise.resolve(null);
+    let d = audioData.get(src.src);
+    if (!d) {
+      d = { url: "" };
+      d.ready = fetch(src.src).then((r) => (r.ok ? r.blob() : null))
+        .then((b) => (b && audioData.get(src.src) === d ? (d.url = URL.createObjectURL(b)) : null)).catch(() => null);
+      audioData.set(src.src, d);
+      for (const [k, old] of audioData) {
+        if (audioData.size <= AUDIO_MAX) break;
+        if (old === d || (old.url && audio.src === old.url)) continue; // This one, or the one playing
+        if (old.url) URL.revokeObjectURL(old.url);
+        audioData.delete(k);
+      }
+    }
+    return d.ready;
+  }
   function clipOf(q) {
     if (!q?.clip) return Promise.resolve(null);
     if (!clips.has(q.clip)) {
@@ -290,7 +373,8 @@
     return new Promise((resolve) => {
       if (clip !== src || restart) {
         clip = src;
-        if (audio.src !== src.src) audio.src = src.src;
+        const url = audioData.get(src.src)?.url || src.src; // Downloaded ahead (preload), else streamed
+        if (audio.src !== url) audio.src = url;
         audio.currentTime = 0;
       }
       held = false;
@@ -301,10 +385,12 @@
       audio.addEventListener("ended", done);
       audio.addEventListener("error", done);
       if (until) audio.addEventListener("timeupdate", tick);
+      if (audio.paused) loading = true; // Until it's playing ("playing" below)
       const p = audio.play();
       blocked = false;
       changed();
       p?.then(() => { if (!until) done(); }, (e) => {
+        loading = false;
         blocked = e?.name === "NotAllowedError";
         changed();
         done();
@@ -313,6 +399,7 @@
   }
   function stopClip() {
     audio.pause();
+    loading = false;
     held = false;
     blocked = false;
     phase = "";
@@ -321,12 +408,14 @@
   function duck() {
     const st = vc()?.state;
     if (phase === "lead") audio.volume = VOLUME.lead;
+    else if (phase === "cue") audio.volume = VOLUME.speaking;
     else if (st === "speaking" || st === "thinking") audio.volume = VOLUME.speaking;
     else audio.volume = talking() ? VOLUME.listening : VOLUME.lead;
   }
   document.addEventListener("voice-chat:state", (e) => {
+    if (phase === "cue" && e.detail?.state === "speaking") phase = "before";
     duck();
-    if (e.detail?.state === "thinking" && phase === "before" && !audio.paused) audio.pause();
+    if (e.detail?.state === "thinking" && (phase === "before" || phase === "cue") && !audio.paused) audio.pause();
   }, true);
   // The widget's play-pause button: holding Claude's voice holds the clip, and resuming resumes it.
   document.addEventListener("voice-chat:pause", (e) => {
@@ -335,16 +424,30 @@
   }, true);
   document.addEventListener("voice-chat:end", () => { if (phase === "song") return; flow++; stopClip(); changed(); }, true);
   for (const t of ["play", "pause"]) audio.addEventListener(t, () => (playlist ? changed() : render()));
+  audio.addEventListener("playing", () => { if (loading) { loading = false; render(); } });
+  audio.addEventListener("error", () => { if (loading) { loading = false; render(); } });
   audio.addEventListener("ended", () => (phase === "song" && playlist ? step(1) : render()));
   audio.addEventListener("error", () => { if (phase === "song" && playlist && audio.src) step(1); });
 
   // ---- Music: every clip of a set in turn, each once (rows sharing a clip play it once), from the first.
+  const images = new Map(); // Image address → its Image, loaded ahead and kept, so it shows at once
+  function preloadImage(url) {
+    if (!url || images.has(url)) return;
+    const img = new Image();
+    img.src = url;
+    images.set(url, img);
+  }
+  function songsOf(set, rows) {
+    const seen = new Set();
+    return rows.map((r) => questionOf(set, r)).filter((q) => q.clip && !seen.has(q.clip) && seen.add(q.clip));
+  }
   async function playMusic({ set: id, at = 0 } = {}) {
     const set = sets.get(id) || quiz?.set || sets.values().next().value;
     if (!set) throw new Error("There's no music on this page");
-    const seen = new Set();
-    const list = (await rowsOf(set)).map((r) => questionOf(set, r)).filter((q) => q.clip && !seen.has(q.clip) && seen.add(q.clip));
+    const list = songsOf(set, await rowsOf(set));
     if (!list.length) throw new Error(`The ${set.title} questions have no clips`);
+    const n = list.length;
+    for (let d = 0; d <= n / 2; d++) { preloadImage(list[(at + d) % n].image); preloadImage(list[(((at - d) % n) + n) % n].image); }
     playlist = { set, list, at: 0, src: null, skipped: 0 };
     changed({ music: "start" });
     song(at);
@@ -369,7 +472,9 @@
       phase = "song";
       setTimeout(() => { if (my === flow && playlist === p) moodFor(q, my); }, MOOD_WAIT_MS);
     });
-    clipOf(p.list[(p.at + 1) % p.list.length]); // Looked up ahead
+    const next = p.list[(p.at + 1) % p.list.length];
+    clipOf(next); // Looked up ahead
+    preloadImage(next.image);
   }
   function step(by) {
     if (playlist) song(playlist.at + by);
@@ -386,13 +491,13 @@
     if (!audio.paused) { audio.pause(); held = false; }
     else if (playlist.src) play(playlist.src, flow);
   }
-  // What's playing: { title, artist, year, genre, at, count, src, paused }, or null.
+  // What's playing: { title, artist, year, genre, image, credit, at, count, src, paused }, or null.
   function music() {
     const p = playlist;
     if (!p) return null;
     const q = p.list[p.at];
     return { title: fact(q, "song") || q.answer, artist: fact(q, "artist"), year: fact(q, "year"), genre: fact(q, "genre"),
-      at: p.at, count: p.list.length, src: p.src, paused: audio.paused, set: p.set.id };
+      image: q.image, credit: q.credit, at: p.at, count: p.list.length, src: p.src, paused: audio.paused, set: p.set.id };
   }
   // The song's mood from Claude, unspoken: the voice widget's colors, and the Earth map as its background when it suits
   // the song (show_earth), else closed (hide_earth) so the colors show. Kept for each song, so going back asks nothing.
@@ -419,6 +524,44 @@
     }
   }
 
+  // ---- Wrong answers: one of WRONG_SOUNDS at random (not the last one again), from Wikimedia Commons, loaded ahead as a
+  // card shows, before the clip plays again. Buzzer.ogg (public domain), Buzzer.wav (CC0), Sad Trombone by Joe Lamb
+  // (CC BY 3.0), Error message.wav (CC BY-SA 4.0) and Error Sound 8 by Gravity Sound (CC BY 4.0).
+  const COMMONS_MP3 = "https://upload.wikimedia.org/wikipedia/commons/transcoded/";
+  const WRONG_SOUNDS = [
+    "3/34/Buzzer.ogg/Buzzer.ogg.mp3",
+    "5/55/Buzzer.wav/Buzzer.wav.mp3",
+    "3/35/Sad_Trombone-Joe_Lamb-665429450.ogg/Sad_Trombone-Joe_Lamb-665429450.ogg.mp3",
+    "7/7e/Error_message.wav/Error_message.wav.mp3",
+    "c/c5/Error_Sound_8_%28Gravity_Sound%29.wav/Error_Sound_8_%28Gravity_Sound%29.wav.mp3",
+  ].map((path) => COMMONS_MP3 + path);
+  const WRONG_MAX_MS = 5000;
+  let wrongSounds = null, lastWrong = -1;
+  function preloadWrong() {
+    wrongSounds ||= WRONG_SOUNDS.map((src) => {
+      const a = new Audio();
+      a.preload = "auto";
+      a.volume = 0.7;
+      a.src = src;
+      return a;
+    });
+  }
+  // Resolves once it has played, or couldn't, within WRONG_MAX_MS.
+  function playWrong() {
+    preloadWrong();
+    let i;
+    do i = Math.floor(Math.random() * wrongSounds.length); while (i === lastWrong && wrongSounds.length > 1);
+    lastWrong = i;
+    const a = wrongSounds[i];
+    return new Promise((resolve) => {
+      const done = () => { clearTimeout(timer); a.removeEventListener("ended", done); resolve(); };
+      const timer = setTimeout(done, WRONG_MAX_MS);
+      a.addEventListener("ended", done);
+      a.currentTime = 0;
+      a.play().catch(done);
+    });
+  }
+
   // ---- The card
   function changed(detail = {}) {
     render();
@@ -426,6 +569,7 @@
   }
   // The card for a set (or the first set), kept up to date in parent.
   function card(parent, id) {
+    preloadWrong();
     const c = el("div", { class: "trivia-card", "data-set": id || "" });
     cards.add(c);
     parent.append(c);
@@ -444,23 +588,30 @@
     if (!quiz || quiz.set !== set || !quiz.q) {
       const rows = set.loaded;
       if (!rows) rowsOf(set).then(render, (e) => { problem = e.message; render(); });
+      else if (!upcoming.has(set) && rows.length) {
+        const list = shuffle(rows.slice());
+        upcoming.set(set, { list, q: questionOf(set, list[0]) });
+        readyAhead(upcoming.get(set).q);
+        preloadImage(songsOf(set, rows)[0]?.image);
+      }
       const groups = rows ? groupsOf(set, rows) : [];
       return [
         el("div", { class: "trivia-head" }, el("strong", { text: `${set.title} Trivia` })),
         el("p", { class: "trivia-q", text: rows ? `${rows.length} questions${groups.length ? ` about ${groups.length} ${set.groupPlural || "places"}` : ""}. Say "Ask me ${set.about || set.title} trivia", or:` : problem ? "" : "Loading the questions…" }),
         problemLine,
         rows && el("div", { class: "trivia-actions" },
-          el("button", { type: "button", class: "trivia-btn trivia-primary", onclick: () => run(question({ set: set.id })) }, "Start"),
+          el("button", { type: "button", class: "trivia-btn trivia-primary", onclick: () => run(question({ set: set.id, now: true })) }, "Start"),
           playlist?.set === set
             ? el("button", { type: "button", class: "trivia-btn", onclick: () => stopMusic() }, "Stop Music")
             : el("button", { type: "button", class: "trivia-btn", onclick: () => run(playMusic({ set: set.id })) }, "Play Music")),
       ];
     }
     const q = quiz.q, shown = q.picked || quiz.over;
-    const choices = el("ol", { class: "trivia-choices" }, ...q.choices.map((ch) => el("li", {},
+    const choices = el("ol", { class: "trivia-choices" }, ...q.choices.map((ch, i) => el("li", {},
       el("button", { type: "button", class: "trivia-choice", disabled: !!shown,
         "data-mark": shown ? (ch === q.answer ? "right" : ch === q.picked ? "wrong" : "") : "",
-        onclick: () => pick(ch) }, ch))));
+        onclick: () => pick(ch) }, el("span", { class: "trivia-letter", "aria-hidden": "true", text: String.fromCharCode(65 + i) }),
+        el("span", { class: "trivia-choice-text", text: ch })))));
     const reveal = set.reveal ? q.facts.filter(([k]) => set.reveal.includes(k)) : q.facts;
     const playing = !audio.paused && clip === found.get(q.clip);
     const src = found.get(q.clip);
@@ -473,20 +624,30 @@
       q.picked && el("p", { class: "trivia-result", "data-mark": q.picked === q.answer ? "right" : "wrong",
         text: q.picked === q.answer ? "Right!" : `The answer is ${q.answer}.` }),
       q.picked && reveal.length && el("dl", { class: "trivia-facts" }, ...reveal.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })])),
-      src && el("div", { class: "trivia-clip" },
-        el("button", { type: "button", class: "trivia-btn", onclick: () => toggleClip(),
+      (src || (loading && q.clip)) && el("div", { class: "trivia-clip" },
+        loading && el("span", { class: "trivia-spinner", role: "status", title: "Loading the clip", "aria-label": "Loading the clip" }),
+        src && el("button", { type: "button", class: "trivia-btn", onclick: () => toggleClip(),
           title: playing ? "Pause the clip" : "Play the clip" }, playing ? "❚❚ Pause clip" : blocked ? "▶ Play clip" : "▶ Clip"),
         held && el("span", { class: "trivia-muted", text: "Paused with Claude" }),
-        src.kind === "apple"
+        !src ? null : src.kind === "apple"
           ? el("a", { class: "trivia-badge", href: src.link, target: "_blank", rel: "noopener", title: "Preview courtesy of Apple Music" },
             el("small", { text: "Listen on" }), "Apple Music")
           : src.link && el("a", { class: "trivia-source", href: src.link, target: "_blank", rel: "noopener", text: `Public domain recording · ${src.label}` })),
       el("div", { class: "trivia-actions" },
         quiz.over ? el("span", { class: "trivia-muted", text: `Done: ${quiz.right} of ${quiz.done} right.` }) : null,
-        el("button", { type: "button", class: "trivia-btn trivia-primary", onclick: () => run(question({ set: set.id })) }, quiz.over ? "Start over" : "Next question"),
+        quiz.at > 0 && el("button", { type: "button", class: "trivia-btn trivia-back", title: "Previous question", "aria-label": "Previous question",
+          onclick: () => run(question({ set: set.id, now: true, back: true })) }, backArrow()),
+        el("button", { type: "button", class: "trivia-btn trivia-primary", onclick: () => run(question({ set: set.id, now: true })) }, quiz.over ? "Start over" : "Next question"),
         !quiz.over && el("button", { type: "button", class: "trivia-btn", onclick: () => end() }, "End")),
       problemLine,
     ];
+  }
+  function backArrow() {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.innerHTML = `<path d="M19 12H6M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`;
+    return svg;
   }
   // A card button's step, with what went wrong shown on the card.
   function run(p) {
@@ -512,10 +673,11 @@
     const named = list.map((s) => `${s.id} (${s.title}${s.group ? `, by ${s.group.toLowerCase()}` : ""})`).join(", ");
     register({
       name: "trivia_question",
-      description: `Shows the next multiple-choice trivia question and has it asked aloud after your reply, with a clip playing. Use for "Ask me music trivia", "Quiz me about Macon", "Next question" or "Another one". Just say briefly that a question is coming; don't ask it yourself, since you'll be sent its answer with it. Sets: ${named}.`,
+      description: `Shows the next multiple-choice trivia question (or with back, the one before) and has it asked aloud after your reply, with a clip playing. Use for "Ask me music trivia", "Quiz me about Macon", "Next question", "Another one" or, with back, "Go back" and "Previous question". Just say briefly that a question is coming; don't ask it yourself, since you'll be sent its answer with it. Sets: ${named}.`,
       inputSchema: { type: "object", properties: {
         set: { type: "string", enum: list.map((s) => s.id), description: "The set. Leave it out for the one under way, else the first." },
         group: { type: "string", description: "Only questions about this, such as a city, for \"Ask me about Athens\". Leave it out for all." },
+        back: { type: "boolean", description: "True for the question before the one showing, asked again." },
       }, additionalProperties: false },
       execute: (input = {}) => question(input),
     });

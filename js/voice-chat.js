@@ -1214,6 +1214,9 @@
         .play-label .ctl-label { display: block; margin-left: 12px; }
         .row .ctl-pill .play-row .kb { width: 36px; padding: 0; justify-content: center; }
         .ctl-pill .more .kb:hover, .play-row:hover { background: rgba(255,255,255,.12); }
+        /* In light mode (the page's body without .dark, see syncLight), hovers darken the row's buttons instead of lightening them. */
+        .light .row > button:hover { background: rgba(10,12,20,.8); }
+        .light .ctl-pill .more .kb:hover, .light .play-row:hover { background: rgba(0,0,0,.4); }
         .ctl-pill .kb:focus-visible { outline-offset: -2px; }
         .ctl-pill .kb[aria-pressed="true"] { color: #7d8597; }
         .ctl-pill .playPauseButton[aria-pressed="true"] { color: #f4f6fb; }
@@ -1318,6 +1321,10 @@
     }
     const $ = (s) => root.querySelector(s);
     const wrap = $('.wrap'), label = $('.label'), userCap = $('.user'), claudeCap = $('.claude'), claudeText = $('.claude-text'), importantCap = $('.important'), noticeCap = $('.notice'), pastCap = $('.past'), form = $('form'), input = $('form input');
+    // Light mode: the page's body without .dark (localsite), which the row's hovers follow (.light in the styles)
+    const syncLight = () => wrap.classList.toggle('light', !document.body.classList.contains('dark'));
+    syncLight();
+    new MutationObserver(syncLight).observe(document.body, { attributes: true, attributeFilter: ['class'] });
     $('.pill').addEventListener('click', actions.pill);
     const typeBtn = $('.type');
     typeBtn.addEventListener('click', () => { form.classList.toggle('on'); if (form.classList.contains('on')) input.focus(); fitPanel(); });
@@ -2633,8 +2640,37 @@
     const next = speakQueue[0], v = curVoice;
     if (!next || !player || !v || v.source === 'browser' || !usableVoice(v)) return;
     const text = unmark(next.text);
-    player.prefetch(text, (signal) => fetchSpeech(v, text, signal), `${v.id}|${text}`);
+    player.prefetch(text, speechFetcher(v, text), `${v.id}|${text}`);
   }
+
+  // A page's question, made ready to speak now in the voice that will say it (a server voice or Kokoro), so that
+  // askAloud starts speaking it at once rather than waiting seconds for it, such as a trivia question during its clip's
+  // lead, or before it's asked at all. Kept apart from the player's cache (the sentence playing and the next), so a
+  // reply's sentences don't push it out, until it's spoken (speechFetcher) or PREPARED_MAX newer ones are made.
+  // freeOnly: only in a voice with no fee for its use, Kokoro on this computer (the bridge's) or in this browser, for
+  // a question that may never be asked.
+  const prepared = new Map(); // `${voice id}|${text}` → Promise of { blob, words }
+  const PREPARED_MAX = 4;
+  const freeVoice = (v) => !!v && (v.inBrowser || !!voiceSources.find((x) => x.id === v.source)?.local);
+  function prepareSpeech(text, { freeOnly = false } = {}) {
+    const v = curVoice, spoken = unmark(String(text || '').trim());
+    if (!spoken || !v || v.source === 'browser' || !usableVoice(v)) return;
+    if (freeOnly && !freeVoice(v)) return;
+    if (v.inBrowser && kokoroWebState !== 'ready') return; // Not loaded yet: fetchSpeech would load or ask for it
+    const key = `${v.id}|${spoken}`;
+    if (prepared.has(key)) return;
+    const made = fetchSpeech(v, spoken);
+    made.catch(() => { if (prepared.get(key) === made) prepared.delete(key); });
+    prepared.set(key, made);
+    while (prepared.size > PREPARED_MAX) prepared.delete(prepared.keys().next().value);
+  }
+  // How the player gets a sentence's speech: what prepareSpeech made for it, else fetched now.
+  const speechFetcher = (v, text) => (signal) => {
+    const key = `${v.id}|${text}`, made = prepared.get(key);
+    if (!made) return fetchSpeech(v, text, signal);
+    prepared.delete(key);
+    return made.catch(() => fetchSpeech(v, text, signal));
+  };
 
   // --- Kokoro in this browser (js/voice-kokoro.js): agreed to once in its dialog, which shows again if its files are gone.
   function kokoroModule() {
@@ -3576,7 +3612,7 @@
     };
     audioPlayer().then((p) => {
       if (speaking !== item) return;
-      u = p.speak(spoken, (signal) => fetchSpeech(v, spoken, signal), `${v.id}|${spoken}`);
+      u = p.speak(spoken, speechFetcher(v, spoken), `${v.id}|${spoken}`);
       if (item.showWords) wordField.sentence(item.text, u);
       wait = setTimeout(() => fallback({ error: `${v.label} took too long`, slow: true }), audioPaused ? 1e9 : waitFor(v));
       u.addEventListener('boundary', () => scene.pulse(0.06 + 0.12 * (scene.state.energy || 0)));
@@ -3833,12 +3869,18 @@
     /** Open the /keys page's list of keys on this page, as the "Set My Keys" button does. */
     openKeys: () => setMyKeys(),
     end: () => endConversation(true),
+    /** Stops what Claude is saying, or replying, now; the conversation goes on, listening. Such as a page's question cut
+        short for the next one (engine/js/trivia.js). */
+    stop: () => { if (mode === 'speaking' || mode === 'thinking') interrupt(); },
     /** Asks Claude something unspoken, outside the conversation: resolves to { mood, actions, text } or null. tools: page tool names it may pick. */
     consult: (prompt, tools) => consult(prompt, tools),
     /** Feed text as if it were spoken (useful for testing and for custom inputs). */
     /** Claude asks this question aloud, then listens for the answer. context: optional framing sent first in a new conversation.
         note: optional framing for this question only, sent unspoken just before it, such as its answer. */
     ask: (question, context, note) => askAloud(question, context, note),
+    /** Makes a question ready to speak, so a later ask() of the same text starts at once. { freeOnly: true }: only in a
+        voice with no fee for its use (Kokoro), for a question that may never be asked. */
+    prepare: (question, opts) => prepareSpeech(question, opts),
     /** Show the typing box and put the cursor in it, for an answer typed rather than spoken. */
     focusInput: () => ui.showInput(true),
     /** The agent's names, as a list or comma-separated ("Little Bird, Sparrow"): the first is shown, and any starts a conversation. Empty for Claude. */
