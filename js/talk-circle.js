@@ -16,6 +16,7 @@
        questions:
          - text: "What's a song you love?"
    - From a page's script: TalkCircle.init({ parent, place, show, side, avoid, context }), then TalkCircle.setQuestions(list).
+     setQuestions(list, context) uses that context for Claude with these questions, and without one, the init or .yaml context.
      place(area) positions the circle's area (a fixed area, say) and sets --talk-d, its diameter, returning whether
      it shows. Without it, the circle is centered in its area, as large as fits, up to 440px. show() says whether it
      shows there. side() returns a free box on the page ({ top, left, width, height }, in the window, and min, the
@@ -31,10 +32,12 @@
    While localsite's lower-left panel (#beanPanel, opened by the bean or the Earth map's tune circle) is open, the
    circle moves up above it, smaller if it has to be, and its voice buttons hide (liftAbove).
 
-   Before a conversation begins, a row of 2 to 10 voices from the widget (VoiceChat.voices()) shows below the circle as
+   Near the circle's bottom, 10px above its edge, are three round buttons while it waits for a tap (syncTools): Agents,
+   the swipe icon (see Moving it, below) and an ⓘ that shows the voice commands.
+   Agents shows and hides a row of 2 to 10 voices from the widget (VoiceChat.voices()) below the circle, hidden on load, as
    toggles: several can be on, and they take turns. Each greets you when it's turned on. The row is one line of up to
    VOICES_ROW (fewer when they don't fit), with those turned on among them, and a + at its right end that shows the rest
-   (and then a − to go back to one line), and an ⓘ after it that shows the voice commands. Once a conversation begins
+   (and then a − to go back to one line). Once a conversation begins
    (a tap on the circle, speech or typing), the row hides, and voices change in the widget's ⚙ panel instead, which
    shares the same choice. Claude can bring the row back (show_voices) until the conversation ends.
 
@@ -45,8 +48,11 @@
    as its expand icon. While they're open, the circle moves to the space at their right (placeSide).
 
    Music trivia (TRIVIA): questions from feed/music beside this folder, asked aloud with a clip of each song (js/trivia.js).
-   The Music tab shows the question under way above its commands and feed/music/README.md, and opens as a quiz starts.
-   With the tabs closed, the question shows at the bottom of the left 2/3 instead (syncFloat).
+   The Music tab shows the question under way above its commands and feed/music/README.md, and opens as a quiz starts
+   (on narrow windows the tabs close instead, for the question across the top with the circle below it).
+   With the tabs closed, the question shows at the bottom of the left 2/3 instead (syncFloat). On narrow windows it shows
+   across the top, with the circle below it, and a back arrow by its × reopens the tabs: the tabs and the question are
+   then two screens, one at a time.
    Its Play Music button closes the tabs and plays every clip in turn. Meanwhile the circle moves to its right position
    and shows the song's image (the CSV's Image, credited in its tooltip, as during a trivia question) behind its title, with its artist and year below, and round arrows near its bottom (in a fixed place, with the clip's source between them)
    step back and forward through the songs, as the left and right arrow keys do (arrowKeys). A tap pauses and resumes.
@@ -57,10 +63,10 @@
    have it) gets it, hidden, the first time one is asked for.
 
    Moving it (on any page with #fullscreen, not where the page places it): a swipe on the circle sends it the way it went, to the right
-   half of #fullscreen, back to the center, or into a corner as a small talk icon: the upper left, the lower left, or
-   the lower right before the voice widget's ⚙ (its slot "talk"). The swipe icon after "Tap the circle, then answer out
-   loud" sends it to the right and back. A tap on the talk icon brings the circle back, and a swipe on it moves it to
-   another corner. Where it is stays for the next visit (localStorage). Pages can make room: profile/footprint's map
+   half of #fullscreen, back to the center, or into a corner as a small talk icon: the upper left, the upper right (left
+   of localsite's control stack there), the lower left, or the lower right before the voice widget's ⚙ (its slot "talk").
+   The round swipe icon at the circle's bottom has a quadrant for each corner, whose arrowhead sends
+   it there. Dragged, it carries the circle, which shrinks into a corner's talk icon as it nears it, and elsewhere stays where it's let go (draggable). A tap on the talk icon brings the circle back, and a swipe on it moves it to another corner. Where it is stays for the next visit (localStorage). Pages can make room: profile/footprint's map
    panel moves down below the icon in the upper left (footprint-map.css).
    A page where the circle isn't large at first starts with the icon: data-talk-icon on the circle's div or on
    #fullscreen names the corner, lower-right when empty (profile/trade/advantage/, by localsite.js initFullscreenTalk).
@@ -75,7 +81,7 @@
   const SCRIPT = document.currentScript?.src || "";
 
   const TALK_MS = 20000; // Each question stays this long
-  const TALK_SMALL = 0.4; // The circle's size while the large words show
+  const TALK_SMALL = 0.6; // The circle's size while the large words show (talk-circle.css .talk-circle-small)
   const TALK_DIM = 0.15; // The opacity of large words under the circle
   const TALK_MAX = 440, TALK_MIN = 220; // The circle's largest diameter, and the smallest it shows at
   const TALK_CONTEXT = "I'm talking with you through the page's conversation circle, which asks brief, friendly questions for older adults, including people living with dementia. It's asking me the question that follows. When I answer, reply warmly in one or two short, simple sentences. Never correct me, quiz me or ask what I remember. Then ask one easy, open question about what I said. If I seem confused or upset, reassure me and gently change the subject.";
@@ -114,11 +120,18 @@
   const calm = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
   let opts = {}, area = null, slot = null, zone = null;
+  let baseContext = TALK_CONTEXT; // Claude's context from init or the .yaml file, which setQuestions(list, context) can set aside
   let questions = [], at = 0, timer = null, talking = false;
   let text = "", asked = "", small = false, spot = null, wordsField = null, dimFrame = 0;
   let held = ""; // the question showing while the widget listens, kept when the conversation ends ("Thanks")
   let voicesRow = null, voicesDone = false; // the voice buttons, and whether a conversation has begun (they're gone)
   let voiceList = [], voicesMore = false; // the voices for the row, and whether the + has shown them all
+  let voicesOpen = false; // Agents (or show_voices) opened the row, which starts hidden
+  // When the row opens, the circle says VOICES_PROMPT in place of its question for VOICES_PROMPT_MS, then goes on to
+  // the next question (syncTools). voicesPromptSpent: it has, for this opening of the row.
+  let voicesPrompt = false, voicesPromptSpent = false, voicesPromptTimer = null;
+  const VOICES_PROMPT = "Select Agent Voices", VOICES_PROMPT_MS = 5000;
+  let tools = null, agentsBtn = null, infoBtn = null; // the row near the circle's bottom: Agents, the swipe icon and the ⓘ
   const VOICES_ROW = 5; // the most voice buttons in the row before the + shows the rest
   let voicesAsked = false; // Claude showed the row during a conversation (show_voices), so it stays until the conversation ends
   let infoTabs = null; // The commands' page tabs, once opened
@@ -135,13 +148,21 @@
   let music = null; // The song playing (Trivia.music), while the circle shows it
   let arrows = null; // The song arrows, with the clip's source between them
   // Where the circle is in #fullscreen (moveTo): center, right, or a small talk icon (dock) in a corner. fullPos is
-  // where a tap on the icon brings it back to. swipeIcon: the button after the hint that sends it right and back.
+  // where a tap on the icon brings it back to. swipeIcon: the round button at the circle's bottom, whose quadrants send it to their corners.
   // A corner is kept for the next page load, but the right isn't: the circle starts centered, and goes right on its
   // own only while the bean's panel or page tabs (#infoTabs) are open, returning to the center as they close.
-  const POSITIONS = ["center", "right", "upper-left", "lower-left", "lower-right"];
-  const CORNERS = ["upper-left", "lower-left", "lower-right"];
+  const POSITIONS = ["center", "right", "upper-left", "upper-right", "lower-left", "lower-right"];
+  const CORNERS = ["upper-left", "upper-right", "lower-left", "lower-right"];
   const POS_KEY = "talkCirclePosition";
   let pos = "center", fullPos = "center", dock = null, swipeIcon = null;
+  // Where a drag let the circle go ("free"), away from the corners: its offset from its centered place, as shares of
+  // #fullscreen's width and height, so it keeps its place as the window resizes. Like the right, it isn't kept for the next visit.
+  let free = null;
+  // The agents (the voices turned on, which take turns speaking) as circles under the talk icon's place in the upper
+  // left, each with its name below, and the one speaking now (voice-chat.js's speaker event) highlighted. They stay
+  // while the circle is large (center or right), and step aside while it's docked in another corner. "Talk" is under
+  // the icon while it's there.
+  let agentCol = null, agentList = null, speakerId = "";
   try {
     const saved = JSON.parse(localStorage.getItem(POS_KEY) || "{}");
     if (CORNERS.includes(saved.pos)) pos = saved.pos;
@@ -167,6 +188,7 @@
   function init(options = {}) {
     if (zone) return api;
     opts = { avoid: ".voice-chat-ui", context: TALK_CONTEXT, ...options };
+    baseContext = opts.context;
     // A div acting as a button, so the swipe icon in its hint can be a button of its own.
     zone = el("div", { role: "button", tabindex: "0", class: "talk-circle", "data-state": "idle", "data-words-avoid": "" },
       el("span", { class: "talk-circle-question" }), el("span", { class: "talk-circle-hint" }), el("span", { class: "talk-circle-links" }));
@@ -177,17 +199,47 @@
       ask();
     });
     swipeable(zone);
-    swipeIcon = el("button", { type: "button", class: "talk-circle-swipe" });
-    swipeIcon.innerHTML = `<svg viewBox="0 0 34 20" width="34" height="20" aria-hidden="true"><circle cx="8" cy="10" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M17 10h13M25 5l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-    swipeIcon.addEventListener("click", (e) => { e.stopPropagation(); moveTo(pos === "right" ? "center" : "right"); });
-    dock = el("button", { type: "button", class: "talk-circle-dock", "aria-label": "Talk circle", title: "Tap to bring back the talk circle, or swipe to move it" });
+    // Four quadrant buttons in a round group, each with an arrowhead to its corner. A drag that starts on them carries
+    // the circle with it (draggable), and the click that follows is dropped.
+    const quadrant = (corner, d) => {
+      const name = corner.replace("-", " "), b = el("button", { type: "button", class: "talk-circle-quad", "data-corner": corner,
+        title: `Move the circle to the ${name} corner`, "aria-label": `Move the circle to the ${name} corner` });
+      b.innerHTML = `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="${d}" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
+      b.addEventListener("click", (e) => { e.stopPropagation(); moveTo(corner); });
+      return b;
+    };
+    swipeIcon = el("span", { class: "talk-circle-swipe", role: "group", "aria-label": "Move the circle to a corner" },
+      quadrant("upper-left", "M7 7h6l-6 6z"), quadrant("upper-right", "M9 7H3l6 6z"),
+      quadrant("lower-left", "M7 9h6L7 3z"), quadrant("lower-right", "M9 9H3l6-6z"));
+    // Its center circle (talk-circle.css ::after) is a handle for swiping, so a tap there doesn't ask the question.
+    swipeIcon.addEventListener("click", (e) => { if (e.target === swipeIcon) e.stopPropagation(); });
+    draggable(swipeIcon);
+    // Agents (a talk bubble) at the swipe icon's left shows and hides the voice buttons below the circle, and the ⓘ at its right the
+    // commands. The three sit 10px above the circle's bottom edge (talk-circle.css .talk-circle-tools).
+    agentsBtn = el("button", { type: "button", class: "talk-circle-voice talk-circle-more talk-circle-agents", title: "Agents",
+      "aria-label": "Agents", "aria-expanded": "false" });
+    // A talk bubble.
+    agentsBtn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6.5 4.5h11a3 3 0 0 1 3 3v6.5a3 3 0 0 1-3 3H12l-4.5 3.5V17h-1a3 3 0 0 1-3-3V7.5a3 3 0 0 1 3-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+    agentsBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleVoices(); });
+    infoBtn = el("button", { type: "button", class: "talk-circle-voice talk-circle-more talk-circle-info", title: "Commands",
+      "aria-label": "Commands", "aria-controls": "infoTabs", "aria-expanded": "false" });
+    // An info icon: an i in a circle.
+    infoBtn.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="8" r="1.3" fill="currentColor"/><path d="M12 11.5v5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
+    infoBtn.addEventListener("click", (e) => { e.stopPropagation(); if (commandsShown()) hideCommands(); else showVoicesTab().catch((err) => console.warn(err.message)); });
+    tools = el("span", { class: "talk-circle-tools" }, agentsBtn, swipeIcon, infoBtn);
+    zone.append(tools);
+    dock =el("button", { type: "button", class: "talk-circle-dock", "aria-label": "Talk circle", title: "Tap to bring back the talk circle, or swipe to move it" });
     dock.innerHTML = `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.5L3 21l2-5.4A8.5 8.5 0 1 1 21 11.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 10.5v2M12 9v5M15 10.5v2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
     dock.hidden = true;
+    dock.setAttribute("data-words-stay", "");
     dock.addEventListener("click", () => moveTo(fullPos));
     swipeable(dock);
     area = opts.area || el("div");
     area.classList.add("talk-circle-area");
     area.hidden = true;
+    // The circle, its talk icon and the agents stay while the voice widget's large words fade the page's content
+    // (data-words-stay, voice-chat.js): the circle shrinks aside for the words, and those it crosses fade (dimWords).
+    area.setAttribute("data-words-stay", "");
     // The circle's slot keeps its full size while the circle shrinks inside it, so what's beside it in the area
     // (project/care: the title below it) stays put. It goes first, before what the page put in the area.
     const arrow = (dir, label, d) => {
@@ -237,7 +289,8 @@
     document.addEventListener("voice-chat:stt", () => { if (!talking) setState("idle"); }, true);
     // While the widget's pause button holds listening, the circle doesn't say it's listening.
     document.addEventListener("voice-chat:pause", () => { if (zone?.dataset.state === "listening") setState("listening"); }, true);
-    document.addEventListener("voice-chat:voices", (e) => showVoices(e.detail?.choices), true);
+    document.addEventListener("voice-chat:voices", (e) => { showVoices(e.detail?.choices); setAgents(e.detail?.choices); }, true);
+    document.addEventListener("voice-chat:speaker", (e) => { speakerId = e.detail?.id || ""; markSpeaker(); }, true);
     document.addEventListener("voice-chat:start", endVoices, true);
     document.addEventListener("voice-chat:enable", () => { if (docked()) moveTo(fullPos); }, true); // "Enable voice"
     document.addEventListener("voice-chat:end", () => { if (voicesAsked) { voicesAsked = false; endVoices(); } }, true);
@@ -280,7 +333,7 @@
   // Without the voice widget (no backend for the page's site), the circle can only read its question aloud, so
   // below its hint it links to where Claude can answer. On a local page, that's the same page on the local CloudRoot
   // Worker on port 3701 when it's running (AGENTS.md), and neighborhood.org, or else neighborhood.org and
-  // cloud.model.earth. On a public site without a backend (localsite.js agentsBackend()), it's cloud.model.earth.
+  // cloud.model.earth. On a public site without a backend (localsite.js agentsBackend()), it's neighborhood.org's project/goals.
   const LOCAL_PORT = 3701;
   const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) || location.hostname.endsWith(".localhost");
   const backend = () => typeof window.agentsBackend === "function" ? window.agentsBackend()
@@ -304,7 +357,7 @@
       a.addEventListener("click", (e) => e.stopPropagation());
       return a;
     };
-    if (!local) { links.replaceChildren("Visit ", link("", "cloud.model.earth", "https://cloud.model.earth"), " to interact"); return; }
+    if (!local) { links.replaceChildren("Visit ", link("", "neighborhood.org", "https://neighborhood.org/project/goals/"), " to interact"); return; }
     portCheck().then((up) => {
       if (zone.dataset.state !== "idle" || typeof window.VoiceChat?.ask === "function") return;
       links.replaceChildren(...(up
@@ -313,7 +366,8 @@
     });
   }
 
-  // The voice buttons below the circle, until a conversation begins. choices: from the widget's voices event, else asked for.
+  // The voice buttons below the circle, while Agents has them open and until a conversation begins. choices: from the
+  // widget's voices event, else asked for. The list is kept while they're hidden, for Agents to know there are voices.
   function showVoices(choices) {
     if (!voicesRow || voicesDone) return;
     const vc = window.VoiceChat;
@@ -322,9 +376,57 @@
     if (!choices) { vc.voices().then((c) => showVoices(c), () => {}); return; }
     const had = !voicesRow.hidden;
     voiceList = choices;
-    voicesRow.hidden = choices.length < 2;
+    voicesRow.hidden = !voicesOpen || choices.length < 2;
     renderVoices();
     if (had !== !voicesRow.hidden) place();
+    syncTools();
+  }
+  // Agents: the voice buttons below the circle, shown or hidden. They start hidden.
+  function toggleVoices() {
+    if (!voicesRow) return;
+    if (voicesRow.hidden) {
+      voicesOpen = true;
+      voicesDone = false; // Again after a conversation
+      showVoices();
+    } else {
+      voicesOpen = voicesAsked = false;
+      voicesRow.hidden = true;
+      place();
+    }
+    syncTools();
+  }
+  // The row near the circle's bottom shows while it waits for a tap (not while music plays): Agents once the widget
+  // has voices to choose from, the swipe icon where the circle can move, and the ⓘ where localsite has page tabs.
+  function syncTools() {
+    const open = !!voicesRow && !voicesRow.hidden && !talking;
+    if (!open) voicesPromptSpent = false;
+    const prompt = open && !voicesPromptSpent;
+    if (prompt !== voicesPrompt) {
+      voicesPrompt = prompt;
+      clearTimeout(voicesPromptTimer);
+      if (prompt) voicesPromptTimer = setTimeout(() => { voicesPromptSpent = true; voicesPrompt = false; if (questions.length) nextQuestion(); else renderText(); }, VOICES_PROMPT_MS);
+      renderText(true);
+    }
+    if (!tools) return;
+    tools.hidden = zone.dataset.state !== "idle" || !!music;
+    agentsBtn.hidden = typeof window.VoiceChat?.voices !== "function" || voiceList.length < 2;
+    agentsBtn.setAttribute("aria-expanded", String(!!voicesRow && !voicesRow.hidden));
+    swipeIcon.hidden = !movable();
+    infoBtn.hidden = !window.PageTabs && typeof window.loadPageTabs !== "function";
+    infoBtn.setAttribute("aria-expanded", String(commandsShown()));
+    liftTools();
+  }
+  // The center icon's bottom is TOOLS_EDGE above the circle's bottom edge. Agents and the ⓘ at its sides rise with the
+  // circle's curve (--talk-tools-lift, talk-circle.css), so their round edges are as far from it, which is more on a
+  // smaller circle. The sizes and gap match talk-circle.css .talk-circle-tools.
+  const TOOLS_EDGE = 10, TOOLS_CENTER = 46, TOOLS_SIDE = 34, TOOLS_GAP = 15;
+  function liftTools() {
+    if (!tools || !area) return;
+    const r = (parseFloat(getComputedStyle(area).getPropertyValue("--talk-d")) || zone.offsetWidth) / 2;
+    const c = r - TOOLS_EDGE - TOOLS_SIDE / 2; // From the circle's center to a side icon's center
+    const x = TOOLS_CENTER / 2 + TOOLS_GAP + TOOLS_SIDE / 2; // A side icon's center from the circle's middle
+    const lift = c > x ? c - Math.sqrt(c * c - x * x) : 0;
+    area.style.setProperty("--talk-tools-lift", `${Math.round(lift * 10) / 10}px`);
   }
   function voiceButton(v) {
     const b = el("button", { type: "button", class: `talk-circle-voice${v.failed ? " failed" : ""}`, "aria-pressed": String(!!v.on),
@@ -352,11 +454,6 @@
         more.addEventListener("click", (e) => { e.stopPropagation(); voicesMore = !voicesMore; renderVoices(); place(); });
         buttons.push(more);
       }
-      const info = el("button", { type: "button", class: "talk-circle-voice talk-circle-more talk-circle-info", title: "Commands",
-        "aria-label": "Commands", "aria-controls": "infoTabs", "aria-expanded": String(commandsShown()) });
-      info.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="7" r="1.6" fill="currentColor"/><path d="M12 11v7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>`;
-      info.addEventListener("click", (e) => { e.stopPropagation(); if (commandsShown()) hideCommands(); else showVoicesTab().catch((err) => console.warn(err.message)); });
-      buttons.push(info);
       voicesRow.replaceChildren(...buttons);
       const first = voicesRow.firstElementChild;
       if (voicesMore || limit <= 1 || !first?.offsetHeight || voicesRow.offsetHeight <= first.offsetHeight * 1.5) break;
@@ -365,9 +462,10 @@
   function endVoices() {
     if (voicesDone || !voicesRow) return;
     voicesDone = true;
-    voicesAsked = false;
+    voicesAsked = voicesOpen = false;
     voicesRow.hidden = true;
     place();
+    syncTools();
   }
   // The row again, during a conversation too, for show_voices. Resolves to its voices, or throws why it can't show.
   async function revealVoices() {
@@ -377,7 +475,7 @@
     const choices = await vc.voices();
     if (choices.length < 2) throw new Error("Only one voice is available here");
     voicesDone = false;
-    voicesAsked = true;
+    voicesAsked = voicesOpen = true;
     showVoices(choices);
     return choices;
   }
@@ -476,7 +574,10 @@
       document.addEventListener("trivia:change", (e) => {
         const quiz = e.detail?.quiz;
         const set = e.detail?.question && quiz?.at === 0 && !quiz.q?.again && TRIVIA.find((t) => t.id === quiz.set?.id);
-        if (set && (!commandsShown() || infoTabs.selected !== set.tab)) showCommands(set.tab).catch(() => {});
+        // On narrow windows, where the commands take the whole width, they close as the quiz starts (as their × does),
+        // so its card floats over the circle (syncFloat). Elsewhere they open on the set's tab.
+        if (set && NARROW?.matches) hideCommands();
+        else if (set && (!commandsShown() || infoTabs.selected !== set.tab)) showCommands(set.tab).catch(() => {});
         if (e.detail?.music === "start") hideCommands();
         showMusic();
         place();
@@ -488,13 +589,23 @@
   }
   const commandsShown = () => !!infoTabs?.isOpen() && !document.documentElement.classList.contains("mapoverlayHidden");
   function syncInfo() {
-    voicesRow?.querySelector(".talk-circle-info")?.setAttribute("aria-expanded", String(commandsShown()));
+    syncTools();
     syncFloat();
   }
   // While trivia is under way (or music plays) and the commands are closed, the trivia card shows at the bottom of the
   // left 2/3 (trivia.css .trivia-float), where the page tabs go (PageTabs.box), with a × that ends it, and the circle
   // in the space at their right (placeSide). html.trivia-floating hides project/goals' tabs and hero meanwhile.
+  // On narrow windows (NARROW, as page-tabs.js), where the tabs take the frame's width, the card goes across the top of
+  // the frame instead (.trivia-float-narrow), up to FLOAT_SHARE of its height, with the circle below it (belowFloat)
+  // down to FLOAT_TALK_MIN across, and a back arrow by its × that reopens the commands on the card's tab.
+  const NARROW = window.matchMedia?.("(max-width: 900px)");
+  const FLOAT_SHARE = 0.6, FLOAT_TALK_MIN = 140;
   let float = null, floating = false;
+  const narrowFloat = () => floating && !!NARROW?.matches && typeof window.PageTabs?.frame === "function";
+  function belowFloat() {
+    const b = window.PageTabs.box(), top = float.getBoundingClientRect().bottom + 16;
+    return { top, left: b.left, width: b.width, height: Math.max(0, b.top + b.height - top), min: FLOAT_TALK_MIN };
+  }
   function syncFloat() {
     const t = window.Trivia;
     if (!t) return;
@@ -504,12 +615,27 @@
       const set = TRIVIA.find((s) => s.id === (t.music?.set || quiz?.set?.id)) || TRIVIA[0];
       const close = el("button", { type: "button", class: "trivia-float-close", "aria-label": "End trivia", title: "End trivia" }, "×");
       close.addEventListener("click", () => { t.stopMusic(); t.end(); });
-      float = el("div", { class: "trivia-float", role: "region", "aria-label": "Trivia" }, close);
+      const back = el("button", { type: "button", class: "trivia-float-back", "aria-label": "Back to the commands", title: "Back to the commands" });
+      back.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8H3M7.5 3.5L3 8l4.5 4.5"/></svg>';
+      back.addEventListener("click", () => { showCommands(set.tab).then(place, () => {}); });
+      float = el("div", { class: "trivia-float", role: "region", "aria-label": "Trivia" }, back, close);
       document.body.append(float);
       t.card(float, set.id);
+      // The circle below it on narrow windows follows its height as the card changes.
+      if (window.ResizeObserver) new ResizeObserver(() => { if (narrowFloat()) place(); }).observe(float);
     }
     if (float) float.hidden = !floating;
     document.documentElement.classList.toggle("trivia-floating", floating);
+    const narrow = narrowFloat();
+    float?.classList.toggle("trivia-float-narrow", narrow);
+    if (narrow) {
+      const f = window.PageTabs.frame(), b = window.PageTabs.box();
+      float.style.setProperty("--tf-left", `${Math.round(f.left)}px`);
+      float.style.setProperty("--tf-width", `${Math.round(f.right - f.left)}px`);
+      float.style.setProperty("--tf-top", `${Math.round(f.top)}px`);
+      float.style.setProperty("--tf-max-h", `${Math.round((b.top + b.height - f.top) * FLOAT_SHARE)}px`);
+      return;
+    }
     const b = floating && window.PageTabs?.box?.();
     if (!b) return;
     float.style.setProperty("--tf-left", `${Math.round(b.left)}px`);
@@ -578,7 +704,7 @@
     });
     register({
       name: "move_talk_circle",
-      description: "Moves the talk circle: center, right (the right half of the page's background), or a small talk icon in a corner: upper-left, lower-left or lower-right (beside the voice settings). A tap on the icon brings the circle back. Use for \"Move the circle to the right\", \"Put the circle in the corner\", \"Bring back the circle\" or similar.",
+      description: "Moves the talk circle: center, right (the right half of the page's background), or a small talk icon in a corner: upper-left, upper-right, lower-left or lower-right (beside the voice settings). A tap on the icon brings the circle back. Use for \"Move the circle to the right\", \"Put the circle in the corner\", \"Bring back the circle\" or similar.",
       inputSchema: { type: "object", properties: { position: { type: "string", enum: POSITIONS } }, required: ["position"], additionalProperties: false },
       execute: ({ position } = {}) => {
         if (!moveTo(position)) throw new Error("The talk circle can't move on this page");
@@ -654,8 +780,10 @@
     dimFrame = words.length ? requestAnimationFrame(dimWords) : 0;
   }
 
-  // A list of items with text, or of strings.
-  function setQuestions(list) {
+  // A list of items with text, or of strings. context, when given, is for Claude with these questions only (as a page's
+  // search results); without it, the context from init or the .yaml file applies again.
+  function setQuestions(list, context) {
+    opts.context = context ?? baseContext;
     const qs = (Array.isArray(list) ? list : []).map((q) => String(typeof q === "string" ? q : q?.text || "").trim()).filter(Boolean);
     if (qs.join("\n") === questions.join("\n")) return place();
     questions = qs;
@@ -674,7 +802,7 @@
     const res = await fetch(url, { cache: "no-cache" });
     if (!res.ok) throw new Error(`${res.status} ${url}`);
     const data = window.YAML.parse(await res.text()) || {};
-    if (data.context) opts.context = String(data.context).trim();
+    if (data.context) baseContext = String(data.context).trim();
     setQuestions(Array.isArray(data) ? data : data.questions);
   }
   const question = () => text || questions[at] || "";
@@ -700,11 +828,6 @@
     if (timer) { clearInterval(timer); timer = null; }
     syncTimer();
   }
-  // The start of a question, for the small circle: its first three words (fewer for a short one) and "…".
-  function teaser(t) {
-    const words = t.split(/\s+/);
-    return `${words.slice(0, Math.max(1, Math.min(3, words.length - 1))).join(" ")}…`;
-  }
   function showText(t, now = false) {
     text = t;
     renderText(now);
@@ -714,12 +837,13 @@
   function renderText(now = false) {
     const q = part("question");
     if (!q) return;
-    const shown = small ? teaser(text) : text;
+    const current = () => (voicesPrompt ? VOICES_PROMPT : text);
+    const shown = current();
     if (now && q.getAnimations) q.getAnimations().forEach((a) => a.cancel());
     if (q.textContent === shown) return;
     if (now || calm() || area.hidden || !q.animate) { q.textContent = shown; return; }
     q.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, easing: "ease-in" }).finished.then(() => {
-      q.textContent = small ? teaser(text) : text; // As it is by now
+      q.textContent = current(); // As it is by now
       q.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 700, easing: "ease-out" });
     }, () => {}); // Cancelled by an arrow key, which shows its question itself
   }
@@ -729,7 +853,7 @@
     const hint = part("hint");
     hint.textContent = music && !talking ? [[music.artist, music.year].filter(Boolean).join(" · "), music.paused && music.src ? "Paused · tap to play" : ""].filter(Boolean).join("\n")
       : state === "listening" && window.VoiceChat?.listenPaused ? "" : HINTS[state]();
-    if (state === "idle" && !music && hint.textContent && movable()) { syncSwipe(); hint.append(swipeIcon); }
+    syncTools();
     if (dock) dock.dataset.state = state;
     showLinks();
   }
@@ -849,12 +973,20 @@
     area.classList.toggle("talk-circle-compact", d < TALK_MIN);
     // On the right: centered in the right half when there's room, else as far right as it fits with the voice buttons.
     // Also while the lower-left panel is open (beanRight), music plays or the trivia card floats, without changing its own position.
-    let shift = 0;
-    if ((pos === "right" || beanRight || music || floating) && movable() && !area.classList.contains("talk-circle-side")) {
+    // Where a drag left it (free), it stays there instead.
+    let shift = 0, fx = 0, fy = 0;
+    const home = fullscreenOf()?.getBoundingClientRect();
+    const loose = movable() && !area.classList.contains("talk-circle-side");
+    if (loose && pos === "free" && free && home) {
+      fx = free.x * home.width;
+      fy = free.y * home.height;
+    } else if (loose && (pos === "right" || beanRight || music || floating)) {
       const row = shows(voicesRow) ? voicesRow.offsetWidth : 0;
       shift = Math.max(0, Math.min(r.width / 4, (r.width - 32 - Math.max(d, row)) / 2));
     }
     area.style.setProperty("--talk-shift", `${Math.round(shift)}px`);
+    area.style.setProperty("--talk-free-x", `${Math.round(fx)}px`);
+    area.style.setProperty("--talk-free-y", `${Math.round(fy)}px`);
     return d;
   }
   // In an area the page sized (opts.place), the voice buttons take their room from the circle, down to TALK_MIN, or
@@ -867,7 +999,7 @@
     const d = parseFloat(area.style.getPropertyValue("--talk-d")) || 0;
     if (!row || !h || d + row <= h) return true;
     if (h - row >= TALK_MIN) area.style.setProperty("--talk-d", `${Math.floor(h - row)}px`);
-    else if (shows(voicesRow)) voicesRow.hidden = true;
+    else if (shows(voicesRow)) { voicesRow.hidden = true; syncTools(); }
     return true;
   }
   // While page tabs are open over the left 2/3 (localsite/js/page-tabs.js), the circle's area is fixed in the space at
@@ -923,7 +1055,7 @@
     const corner = docked();
     syncFloat();
     const tabsSide = (pageTabsOpen() || (floating && !!window.PageTabs)) && !corner;
-    const pageBox = !corner && !tabsSide && opts.side?.() || null;
+    const pageBox = !corner && (narrowFloat() ? belowFloat() : !tabsSide && opts.side?.()) || null;
     const side = tabsSide || !!pageBox;
     beanRight = !!panel && !corner && !side && movable();
     const lift = !!panel && !beanRight;
@@ -944,6 +1076,7 @@
     }
     area.hidden = !on;
     if (!on) setSmall(false);
+    liftTools(); // For the circle's size now
     syncTimer();
   }
   // Moving the circle within #fullscreen (see the top): the one it's in, else the page's (project/care, project/goals).
@@ -952,22 +1085,13 @@
   const movable = () => !!area && !opts.place && !!fullscreenOf();
   const docked = () => movable() && CORNERS.includes(pos);
   function moveTo(p) {
-    if (!POSITIONS.includes(p) || !movable()) return false;
+    if (!(POSITIONS.includes(p) || (p === "free" && free)) || !movable()) return false;
     pos = p;
     if (!CORNERS.includes(p)) fullPos = p;
     try { localStorage.setItem(POS_KEY, JSON.stringify({ pos, full: fullPos })); } catch (e) { /* Not kept */ }
     if (docked()) setSmall(false);
     place();
-    syncSwipe();
     return true;
-  }
-  // The swipe icon points the way a tap sends the circle.
-  function syncSwipe() {
-    if (!swipeIcon) return;
-    const back = pos === "right";
-    swipeIcon.dataset.dir = back ? "left" : "right";
-    swipeIcon.title = back ? "Move the circle back to the middle, or swipe the circle to move it" : "Move the circle to the right, or swipe the circle to move it, or into a corner";
-    swipeIcon.setAttribute("aria-label", back ? "Move the circle to the middle" : "Move the circle to the right");
   }
   // The talk icon in its corner of #fullscreen, or in the lower right before the voice widget's ⚙ (its slot "talk").
   function placeDock(show) {
@@ -979,11 +1103,78 @@
     if (row) dock.slot = "talk";
     else dock.removeAttribute("slot");
     if (home && dock.parentElement !== home) home.append(dock);
+    placeAgents();
+  }
+  function setAgents(choices) {
+    if (!Array.isArray(choices)) return;
+    agentList = choices.filter((v) => v.on);
+    renderAgents();
+    placeAgents();
+  }
+  function renderAgents() {
+    if (!agentCol) return;
+    agentCol.replaceChildren(el("span", { class: "talk-circle-dock-name", text: "Talk" }), ...(agentList || []).map((v) => el("div", { class: "talk-circle-agent", "data-voice": v.id, title: v.source === "browser" ? `${v.name} (Browser)` : `${v.name} (${v.label})` },
+      el("span", { class: "talk-circle-agent-dot", "aria-hidden": "true", text: v.name.charAt(0).toUpperCase() }),
+      el("span", { class: "talk-circle-agent-name", text: v.name }))));
+    markSpeaker();
+  }
+  function markSpeaker() {
+    agentCol?.querySelectorAll(".talk-circle-agent").forEach((a) => a.classList.toggle("speaking", !!speakerId && a.dataset.voice === speakerId));
+  }
+  // Below the upper left talk icon's place, lined up with it, once the voices are known (asked for the first time).
+  function placeAgents() {
+    const home = fullscreenOf();
+    let show = !!dock && !!home && movable() && questions.length > 0 && ["upper-left", "center", "right", "free"].includes(pos);
+    if (show && !agentList) {
+      agentList = [];
+      window.VoiceChat?.voices?.().then(setAgents, () => {});
+    }
+    show = show && !!agentList?.length;
+    if (!show) { if (agentCol) agentCol.hidden = true; agentsMoved(); return; }
+    if (!agentCol) {
+      // Page tabs (#infoTabs, localsite/js/page-tabs.js) start right of it, so they don't cover the circles.
+      agentCol = el("div", { class: "talk-circle-agents-col pagetabs-clear-left", role: "list", "aria-label": "Agents", "data-words-stay": "" });
+      renderAgents();
+    }
+    if (agentCol.parentElement !== home) home.append(agentCol);
+    agentCol.hidden = false;
+    const iconShown = !dock.hidden && pos === "upper-left";
+    agentCol.classList.toggle("talk-circle-dock-shown", iconShown);
+    const box = iconShown ? dock : dockProbe("upper-left", home);
+    agentCol.style.top = `${box.offsetTop + box.offsetHeight + 4}px`;
+    agentCol.style.left = `${box.offsetLeft}px`;
+    agentCol.style.width = `${box.offsetWidth}px`;
+    if (box !== dock) box.remove();
+    agentsMoved();
+  }
+  // Page tabs make room for the column (page-tabs.js .pagetabs-clear-left) when it shows, hides or changes size.
+  let agentsAt = "";
+  function agentsMoved() {
+    const r = agentCol && !agentCol.hidden ? agentCol.getBoundingClientRect() : null;
+    const at = r ? `${Math.round(r.left)},${Math.round(r.right)}` : "";
+    if (at === agentsAt) return;
+    agentsAt = at;
+    window.PageTabs?.place?.();
+  }
+  // A hidden copy of the talk icon in a corner of home, to measure where it goes there. The caller removes it.
+  function dockProbe(corner, home) {
+    const probe = dock.cloneNode(true);
+    probe.hidden = false;
+    probe.style.visibility = "hidden";
+    probe.style.transition = "none";
+    probe.dataset.pos = corner;
+    probe.removeAttribute("slot");
+    home.append(probe);
+    return probe;
   }
   // The point each position stands for in #fullscreen's box, for where a swipe goes.
   function anchor(p, r) {
-    const x = { "upper-left": 0, "lower-left": 0, center: 0.5, right: 0.75, "lower-right": 1 }[p];
-    const y = { "upper-left": 0, "lower-left": 1, center: 0.5, right: 0.5, "lower-right": 1 }[p];
+    if (p === "free") {
+      const z = zone.getBoundingClientRect();
+      return { x: z.left + z.width / 2, y: z.top + z.height / 2 };
+    }
+    const x = { "upper-left": 0, "upper-right": 1, "lower-left": 0, center: 0.5, right: 0.75, "lower-right": 1 }[p];
+    const y = { "upper-left": 0, "upper-right": 0, "lower-left": 1, center: 0.5, right: 0.5, "lower-right": 1 }[p];
     return { x: r.left + r.width * x, y: r.top + r.height * y };
   }
   // Where a swipe of (dx, dy) sends the circle: the position most in line with it from where it is, within about 50°.
@@ -991,7 +1182,7 @@
   function swipeTarget(dx, dy) {
     const r = fullscreenOf().getBoundingClientRect(), from = anchor(pos, r), len = Math.hypot(dx, dy);
     let best = null, most = 0.64;
-    for (const p of ["lower-left", "upper-left", "lower-right", "right", "center"]) {
+    for (const p of ["lower-left", "upper-left", "lower-right", "upper-right", "right", "center"]) {
       if (p === pos) continue;
       const to = anchor(p, r), vx = to.x - from.x, vy = to.y - from.y, d = Math.hypot(vx, vy);
       const cos = d && (vx * dx + vy * dy) / (d * len);
@@ -1030,6 +1221,126 @@
     }, true);
   }
 
+  // Dragging the swipe icon carries the whole circle with the pointer. Near a corner it shrinks toward that corner's talk
+  // icon, reaching the icon's size and place at the icon's center (DOCK_REACH circle widths away it starts to shrink).
+  // Let go within DOCK_SNAP of the way there and it docks in that corner; elsewhere it stays where it was let go (free),
+  // its center kept within #fullscreen. A press that moves less than DRAG_START is left to the quadrant buttons' clicks.
+  const DRAG_START = 6, DOCK_REACH = 1, DOCK_SNAP = 0.4;
+  function draggable(handle) {
+    handle.addEventListener("pointerdown", (e) => {
+      if (!movable() || e.button > 0 || docked()) return;
+      e.stopPropagation(); // Not a swipe as well (swipeable(zone))
+      const x = e.clientX, y = e.clientY, id = e.pointerId;
+      let drag = null;
+      const move = (m) => {
+        if (m.pointerId !== id) return;
+        const dx = m.clientX - x, dy = m.clientY - y;
+        if (!drag) {
+          if (Math.hypot(dx, dy) < DRAG_START) return;
+          drag = startDrag();
+        }
+        m.preventDefault();
+        drag.to(dx, dy);
+      };
+      const end = (u) => {
+        if (u.pointerId !== id) return;
+        removeEventListener("pointermove", move, true);
+        removeEventListener("pointerup", end, true);
+        removeEventListener("pointercancel", end, true);
+        if (!drag) return;
+        dropClick();
+        drag.drop(u.type === "pointerup");
+      };
+      addEventListener("pointermove", move, true);
+      addEventListener("pointerup", end, true);
+      addEventListener("pointercancel", end, true);
+    });
+  }
+  // The click after a drag would ask the question or send the circle to a quadrant's corner, so it's dropped.
+  function dropClick() {
+    const drop = (c) => { c.preventDefault(); c.stopImmediatePropagation(); };
+    addEventListener("click", drop, true);
+    setTimeout(() => removeEventListener("click", drop, true), 400);
+  }
+  function startDrag() {
+    const r0 = zone.getBoundingClientRect(), d0 = r0.width;
+    const c0 = { x: r0.left + r0.width / 2, y: r0.top + r0.height / 2 };
+    const docks = CORNERS.map(dockSpot).filter(Boolean);
+    const reach = d0 * DOCK_REACH;
+    zone.classList.add("talk-circle-dragging");
+    let near = null, scale = 1, shift = { x: 0, y: 0 };
+    const apply = () => { zone.style.translate = `${shift.x}px ${shift.y}px`; zone.style.scale = String(scale); };
+    return {
+      to(dx, dy) {
+        const cx = c0.x + dx, cy = c0.y + dy;
+        near = null;
+        let best = Infinity;
+        for (const s of docks) {
+          const d = Math.hypot(s.x - cx, s.y - cy);
+          if (d < best) { best = d; near = s; }
+        }
+        const t = near ? Math.min(1, best / reach) : 1; // 0 at the icon, 1 at reach and beyond
+        const small = near ? near.size / d0 : 1;
+        scale = small + (1 - small) * t;
+        near = near && t < DOCK_SNAP ? near : null;
+        shift = { x: dx, y: dy };
+        apply();
+      },
+      drop(done) {
+        const from = zone.getBoundingClientRect();
+        zone.classList.remove("talk-circle-dragging");
+        zone.style.translate = zone.style.scale = "";
+        if (!done) return;
+        if (near) { moveTo(near.pos); return; }
+        const r = fullscreenOf().getBoundingClientRect(), now = zone.getBoundingClientRect();
+        if (!r.width || !r.height || !now.width) return;
+        const inset = Math.min(24, r.width / 2, r.height / 2);
+        const cx = Math.min(r.right - inset, Math.max(r.left + inset, from.left + from.width / 2));
+        const cy = Math.min(r.bottom - inset, Math.max(r.top + inset, from.top + from.height / 2));
+        const px = (name) => parseFloat(area.style.getPropertyValue(name)) || 0;
+        free = {
+          x: (cx - (now.left + now.width / 2) + px("--talk-free-x") + px("--talk-shift")) / r.width,
+          y: (cy - (now.top + now.height / 2) + px("--talk-free-y")) / r.height,
+        };
+        area.style.transition = "none";
+        moveTo("free");
+        area.getBoundingClientRect();
+        area.style.transition = "";
+        glideFrom(from);
+      },
+    };
+  }
+  // Where a corner's talk icon goes (placeDock), measured with a hidden copy put there for a moment.
+  function dockSpot(corner) {
+    const probe = dock.cloneNode(true);
+    probe.hidden = false;
+    probe.style.visibility = "hidden";
+    probe.style.transition = "none";
+    probe.dataset.pos = corner;
+    const row = corner === "lower-right" && document.querySelector(".voice-chat-ui");
+    if (row) probe.slot = "talk";
+    else probe.removeAttribute("slot");
+    const home = row || fullscreenOf();
+    if (!home) return null;
+    home.append(probe);
+    const r = probe.getBoundingClientRect();
+    probe.remove();
+    return r.width ? { pos: corner, x: r.left + r.width / 2, y: r.top + r.height / 2, size: r.width } : null;
+  }
+  // From where the drag let go to the circle's place, with no jump.
+  function glideFrom(from) {
+    if (area.hidden || calm()) return;
+    const to = zone.getBoundingClientRect();
+    if (!to.width) return;
+    zone.style.transition = "none";
+    zone.style.translate = `${from.left + from.width / 2 - (to.left + to.width / 2)}px ${from.top + from.height / 2 - (to.top + to.height / 2)}px`;
+    zone.style.scale = String(from.width / to.width);
+    zone.getBoundingClientRect();
+    zone.style.transition = "translate 0.35s ease, scale 0.35s ease";
+    zone.style.translate = zone.style.scale = "";
+    setTimeout(() => { zone.style.transition = ""; }, 400);
+  }
+
   // The questions change every TALK_MS while the circle shows, the tab is in view and no conversation is on.
   function syncTimer() {
     const run = !!area && !area.hidden && !talking && !music && !document.hidden && questions.length > 1;
@@ -1044,7 +1355,7 @@
     hideVoices: () => { voicesAsked = false; endVoices(); },
     /** A Markdown file in the panel below the voice buttons (the voice commands by default), or the panel closed. */
     showCommands, hideCommands,
-    /** Moves the circle: center, right, upper-left, lower-left or lower-right (a small icon in the corners). */
+    /** Moves the circle: center, right, upper-left, upper-right, lower-left or lower-right (a small icon in the corners). */
     moveTo,
     get position() { return pos; },
     get count() { return questions.length; },

@@ -10,8 +10,9 @@
    size, so it can be sized to fit before it shows. */
 .talk-circle-slot { flex: none; display: flex; align-items: center; justify-content: center; width: var(--talk-d, 400px); height: var(--talk-d, 400px); }
 /* Moved right (--talk-shift) while sent to the right (talk-circle.js moveTo) or while the lower-left panel (#beanPanel) is
-   open, else moved up (--talk-lift) above that panel, with its voice buttons hidden (talk-circle.js liftAbove). */
-.talk-circle-area { translate: var(--talk-shift, 0px) calc(-1 * var(--talk-lift, 0px)); transition: translate 0.6s ease; }
+   open, else moved up (--talk-lift) above that panel, with its voice buttons hidden (talk-circle.js liftAbove).
+   Moved to where a drag let it go by --talk-free-x and --talk-free-y. */
+.talk-circle-area { translate: calc(var(--talk-shift, 0px) + var(--talk-free-x, 0px)) calc(var(--talk-free-y, 0px) - var(--talk-lift, 0px)); transition: translate 0.6s ease; }
 .talk-circle-area.talk-circle-bean > .talk-circle-voices { display: none; }
 .talk-circle-area[hidden] { display: flex; }
 .talk-circle-area[hidden] > .talk-circle-slot { visibility: hidden; }
@@ -38,15 +39,18 @@
 .talk-circle[data-state="thinking"] { --talk-ring: rgba(195, 170, 255, 0.85); --talk-glow: rgba(150, 115, 255, 0.38); --talk-pace: 3.4s; }
 .talk-circle[data-state="speaking"] { --talk-ring: rgba(255, 180, 205, 0.85); --talk-glow: rgba(255, 120, 170, 0.36); --talk-pace: 3s; }
 .talk-circle:focus-visible { outline: 3px solid #fff; outline-offset: 8px; }
-/* While the voice widget's large words show, the circle shrinks to 40% and glides to a clear spot
-   (talk-circle.js setSmall: --talk-dx and --talk-dy move it from its place), with just the start of
-   the next question. */
+/* While the voice widget's large words show, the circle shrinks to 60% (talk-circle.js TALK_SMALL) and glides to a
+   clear spot (setSmall: --talk-dx and --talk-dy move it from its place), with the next question in smaller words, up
+   to five lines. */
 .talk-circle { transition: width 0.9s ease, height 0.9s ease, transform 1.2s ease; }
 .talk-circle.talk-circle-small {
-  width: calc(var(--talk-d, 400px) * 0.4); height: calc(var(--talk-d, 400px) * 0.4); padding: calc(var(--talk-d, 400px) * 0.04);
+  width: calc(var(--talk-d, 400px) * 0.6); height: calc(var(--talk-d, 400px) * 0.6); padding: calc(var(--talk-d, 400px) * 0.07);
   transform: translate(var(--talk-dx, 0px), var(--talk-dy, 0px));
 }
-.talk-circle-small .talk-circle-question { font-size: 21px; }
+.talk-circle-small .talk-circle-question {
+  font-size: clamp(15px, calc(var(--talk-d, 400px) * 0.04), 18px); line-height: 1.25;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; line-clamp: 5; overflow: hidden;
+}
 .talk-circle-small .talk-circle-hint, .talk-circle-small .talk-circle-links { display: none; }
 @keyframes talk-circle-swell { 0%, 100% { transform: scale(1); opacity: 0.7; } 50% { transform: scale(1.035); opacity: 1; } }
 @keyframes talk-circle-ripple { 0% { transform: scale(1); opacity: 0.55; } 100% { transform: scale(1.16); opacity: 0; } }
@@ -59,7 +63,7 @@
 /* Balanced lines, so neither leaves a word alone on its last line. */
 .talk-circle-question, .talk-circle-hint { text-wrap: balance; }
 .talk-circle-hint:empty, .talk-circle-links:empty { display: none; }
-/* Voice choices below the circle before a conversation begins (talk-circle.js showVoices): toggles, several can be on. */
+/* Voice choices below the circle, shown by its Agents button (talk-circle.js toggleVoices, showVoices): toggles, several can be on. */
 .talk-circle-voices { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: min(560px, calc(100vw - 32px)); margin-top: 22px; pointer-events: auto; }
 .talk-circle-voices[hidden] { display: none; }
 .talk-circle-area[hidden] > .talk-circle-voices { visibility: hidden; }
@@ -73,7 +77,8 @@ body:not(.dark) .talk-circle-voice:hover { background: rgba(10, 12, 20, 0.6); }
 .talk-circle-voice[aria-pressed="true"] { border-color: rgba(150, 215, 255, 0.95); box-shadow: inset 0 0 0 1px rgba(150, 215, 255, 0.95), 0 0 10px rgba(90, 170, 255, 0.45); }
 .talk-circle-voice:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 .talk-circle-voice.failed { opacity: 0.55; text-decoration: line-through; }
-/* The + at the row's end that shows the rest of the voices, and then the − that goes back to one line (talk-circle.js renderVoices). */
+/* Round 34px buttons: the + at the row's end that shows the rest of the voices, and then the − that goes back to one
+   line (talk-circle.js renderVoices), and the circle's Agents and ⓘ (.talk-circle-tools). */
 .talk-circle-voice.talk-circle-more { align-self: center; align-items: center; justify-content: center; box-sizing: border-box; width: 34px; height: 34px; padding: 0; border-radius: 50%; }
 .talk-circle-voice.talk-circle-more svg { display: block; }
 .talk-circle-voice.talk-circle-info[aria-expanded="true"] { border-color: rgba(150, 215, 255, 0.95); box-shadow: inset 0 0 0 1px rgba(150, 215, 255, 0.95), 0 0 10px rgba(90, 170, 255, 0.45); }
@@ -142,18 +147,52 @@ html.talk-circle-talking .talk-circle-hide { opacity: 0; visibility: hidden; }
 .talk-impacts button[aria-pressed="true"] { background: var(--pt-accent); border-color: var(--pt-accent); color: #fff; }
 
 /* Moving the circle (talk-circle.js moveTo): it and its talk icon follow a swipe, so the page doesn't scroll or select
-   text under them. The swipe icon, on its own line below the hint after a blank line, sends the circle to the right,
-   and points back once it's there. */
+   text under them. The swipe icon, near the circle's bottom (.talk-circle-tools), is a round group of four
+   quadrant buttons, each with an arrowhead to its corner, which sends the circle there as a talk icon. A swipe that
+   starts on it moves the circle as one on the circle does. */
 .talk-circle-movable .talk-circle, .talk-circle-dock { touch-action: none; -webkit-user-select: none; user-select: none; }
-.talk-circle-swipe {
-  display: flex; align-items: center; justify-content: center; box-sizing: border-box;
-  width: 46px; height: 28px; margin: 1.3em auto 0; padding: 0; border-radius: 14px; cursor: pointer;
-  border: 1px solid rgba(255, 255, 255, 0.45); background: rgba(10, 12, 20, 0.35); color: #fff;
+/* The row of tools near the circle's bottom (talk-circle.js syncTools): the 46px swipe icon centered, its bottom 10px
+   above the circle's bottom edge, with Agents (which shows and hides the voice buttons below the circle) 15px to its left
+   and the ⓘ for the commands 15px to its right. Those two rise with the circle's curve (talk-circle.js liftTools:
+   --talk-tools-lift), so they're as far from its edge. The row spans the circle, letting taps between its buttons
+   through to the circle. Keep the sizes and gap in step with liftTools. */
+.talk-circle-tools {
+  position: absolute; left: 0; right: 0; bottom: 9px; /* 10px from the outside of the circle's 1px border */
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 15px;
+  pointer-events: none;
 }
-.talk-circle-swipe svg { display: block; width: 30px; height: 18px; transition: transform 0.3s ease; }
-.talk-circle-swipe[data-dir="left"] svg { transform: scaleX(-1); }
-.talk-circle-swipe:hover { background: rgba(255, 255, 255, 0.18); }
-.talk-circle-swipe:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.talk-circle-tools > * { pointer-events: auto; }
+.talk-circle-tools[hidden], .talk-circle-tools > [hidden] { display: none; }
+.talk-circle-small .talk-circle-tools, .talk-circle-compact .talk-circle-tools { display: none; }
+.talk-circle-tools > :is(.talk-circle-agents, .talk-circle-info) { align-self: end; translate: 0 calc(-1 * var(--talk-tools-lift, 0px)); }
+.talk-circle-tools > .talk-circle-agents { grid-column: 1; justify-self: end; }
+.talk-circle-tools > .talk-circle-info { grid-column: 3; justify-self: start; }
+.talk-circle-voice.talk-circle-agents[aria-expanded="true"] { border-color: rgba(150, 215, 255, 0.95); box-shadow: inset 0 0 0 1px rgba(150, 215, 255, 0.95), 0 0 10px rgba(90, 170, 255, 0.45); }
+.talk-circle-swipe {
+  grid-column: 2; display: grid; grid-template-columns: 1fr 1fr; box-sizing: border-box; overflow: hidden;
+  width: 46px; height: 46px; border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.5); background: rgba(10, 12, 20, 0.35);
+}
+/* The quadrants' inner edges draw the cross between them. */
+.talk-circle-quad {
+  display: grid; place-items: center; min-width: 0; padding: 0; border: 0 solid rgba(255, 255, 255, 0.4);
+  cursor: pointer; color: #fff; background: none;
+}
+.talk-circle-quad:nth-child(odd) { border-right-width: 1px; }
+.talk-circle-quad:nth-child(-n+2) { border-bottom-width: 1px; }
+.talk-circle-quad svg { display: block; width: 18px; height: 18px; }
+.talk-circle-quad:hover { background: rgba(255, 255, 255, 0.22); }
+.talk-circle-quad:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+/* A 16px ringed circle where the cross's lines meet, so they end at its edge. Its dark fill hides where they cross. It's
+   a handle for swiping the circle: a hand over it, closing while pressed. A tap on it does nothing (talk-circle.js). */
+.talk-circle-swipe { position: relative; }
+.talk-circle-swipe::after {
+  content: ""; position: absolute; left: 50%; top: 50%; translate: -50% -50%; box-sizing: border-box; width: 16px; height: 16px;
+  border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.5); background: #1a2130; cursor: grab;
+}
+.talk-circle-swipe:active::after { cursor: grabbing; }
+/* While the swipe icon drags it (talk-circle.js draggable), the circle follows the pointer, over what's beside it. */
+.talk-circle.talk-circle-dragging { position: relative; z-index: 102; cursor: grabbing; }
 /* The talk icon: the circle sent to a corner of #fullscreen, 52px at the upper left. In the lower corners it's 44px, so
    inside its glow it looks as large as the 40px icons beside it: localsite's bean (#beanToggle) at the lower left, in its
    place with the bean moving right of it (base.css), and the voice widget's buttons at the lower right, in its row before
@@ -174,9 +213,33 @@ html.talk-circle-talking .talk-circle-hide { opacity: 0; visibility: hidden; }
 .talk-circle-dock:hover { background: rgba(40, 60, 90, 0.6); }
 .talk-circle-dock:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 .talk-circle-dock[data-pos="upper-left"] { top: 12px; left: 12px; }
+/* In the upper right, left of localsite's control stack (32px circles, 20px in and 22px down, base.css), centered on its first. */
+.talk-circle-dock[data-pos="upper-right"] { top: 12px; right: 64px; }
 /* In a #fullscreen fixed behind the header (.fullscreen-fixed, localsite/css/base.css: project/goals, project/care), below it. */
-#fullscreen.fullscreen-fixed > .talk-circle-dock[data-pos="upper-left"] { top: calc(var(--header-h, var(--headerbar-offset, 0px)) + 12px); }
+#fullscreen.fullscreen-fixed > .talk-circle-dock:is([data-pos="upper-left"], [data-pos="upper-right"]) { top: calc(var(--header-h, var(--headerbar-offset, 0px)) + 12px); }
 .talk-circle-dock[data-pos="lower-left"] { bottom: 10px; left: 10px; width: 44px; height: 44px; }
+/* The agents (the voices turned on) under the talk icon in the upper left, each a circle its size with the name below
+   (talk-circle.js placeAgents sets the column's top, left and width from the icon). The one speaking is highlighted. */
+.talk-circle-agents-col { position: absolute; z-index: 101; display: flex; flex-direction: column; align-items: center; gap: 13px; pointer-events: none; }
+/* "Talk" under the talk icon, first in the column. Its space stays while the icon is away, so the agents don't move. */
+.talk-circle-dock-name { font-size: 12px; line-height: 1.2; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85); visibility: hidden; }
+.talk-circle-dock-shown > .talk-circle-dock-name { visibility: visible; }
+.talk-circle-agents-col[hidden] { display: none; }
+.talk-circle-agent { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.talk-circle-agent-dot {
+  --talk-ring: rgba(150, 215, 255, 0.55); --talk-glow: rgba(90, 170, 255, 0.25);
+  box-sizing: border-box; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 20px; font-weight: 600; color: rgba(255, 255, 255, 0.85);
+  border: 2px solid var(--talk-ring); box-shadow: 0 0 10px 1px var(--talk-glow), inset 0 0 8px 1px var(--talk-glow);
+  background: rgba(8, 14, 26, 0.5); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  transition: border-color 0.4s ease, box-shadow 0.4s ease, color 0.4s ease;
+}
+.talk-circle-agent-name { max-width: 84px; font-size: 12px; line-height: 1.2; text-align: center; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85); overflow-wrap: anywhere; }
+.talk-circle-agent.speaking .talk-circle-agent-dot {
+  --talk-ring: rgba(255, 180, 205, 0.95); --talk-glow: rgba(255, 120, 170, 0.55);
+  color: #fff; box-shadow: 0 0 18px 4px var(--talk-glow), inset 0 0 12px 2px var(--talk-glow);
+}
+.talk-circle-agent.speaking .talk-circle-agent-name { font-weight: 600; }
 .talk-circle-dock[data-pos="lower-right"] { bottom: 10px; right: 10px; width: 44px; height: 44px; }
 /* Over the Earth map, above its date and time bar at the lower left */
 #fullscreen.earthShown > .talk-circle-dock[data-pos="lower-left"] { bottom: 64px; }

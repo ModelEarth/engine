@@ -1011,7 +1011,7 @@
 
   // ------------------------------------------------------------------ UI (shadow DOM so page CSS never collides)
   function UI(host, actions) {
-    if (cfg.ui === 'none') return { setState() {}, user() {}, claude() {}, extras() {}, important() {}, note() {}, fade() {}, showInput() {}, askPassphrase() {}, setVoices() {}, setVoiceMode() {}, setVoiceInfo() {}, setVoiceGroups() {}, setTextOutput() {}, setListening() {}, setTabs() {}, setPaused() {}, setAgent() {}, setAccess() {}, addInput() {}, hideText() {}, rename() {}, boxes: () => [], play: null };
+    if (cfg.ui === 'none') return { setState() {}, user() {}, claude() {}, setStop() {}, extras() {}, important() {}, note() {}, fade() {}, showInput() {}, askPassphrase() {}, setVoices() {}, setVoiceMode() {}, setVoiceInfo() {}, setVoiceGroups() {}, setSpeakingVoice() {}, setTextOutput() {}, setListening() {}, setTabs() {}, setPaused() {}, setAgent() {}, setAccess() {}, addInput() {}, hideText() {}, rename() {}, boxes: () => [], play: null };
     let play = ds.playButton ? document.querySelector(ds.playButton) : null;
     const el = document.createElement('div');
     el.className = 'voice-chat-ui';
@@ -1040,6 +1040,21 @@
         .bulb[aria-expanded="true"] { opacity: 1; color: #f6d36b; }
         .claude .bulb[hidden] { display: none; }
         .bulb svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+        /* Only the start of a reply is read aloud: a tall cursor line where the reading stopped, and in the reply's lower
+           right a back arrow that moves the cursor before the sentence and a play triangle that reads on from it
+           (setStop), kept in view as the reply scrolls. */
+        .claude .stop { display: inline-block; width: 2px; height: 1.6em; margin: 0 3px; vertical-align: -0.4em; border-radius: 1px; background: #6fc8ff; }
+        .claude .reading { position: sticky; bottom: 0; display: flex; width: fit-content; gap: 2px; margin: 2px -8px -6px auto; padding: 1px;
+                           border-radius: 999px; background: rgba(10,12,20,.72); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+        /* The sentences the play triangle is reading, until the speech stops. */
+        .claude mark.now { color: inherit; background: rgba(111,200,255,.24); border-radius: 3px; padding: 0 2px; margin: 0 -2px;
+                           box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+        .claude .reading[hidden] { display: none; }
+        .reading button { display: flex; width: 22px; height: 22px; padding: 0; justify-content: center; border: 0; border-radius: 50%;
+                          background: none; backdrop-filter: none; -webkit-backdrop-filter: none; opacity: .75; }
+        .reading button:hover { opacity: 1; background: rgba(255,255,255,.12); }
+        .reading button[hidden] { display: none; }
+        .reading svg { width: 10px; height: 10px; fill: currentColor; }
         .extras { margin: 0 0 21px; font-size: 13px; }
         .claude:has(.extras:not([hidden])) { max-height: 60vh; }
         .extras .think { white-space: pre-wrap; font-style: italic; opacity: .85; }
@@ -1092,13 +1107,18 @@
         .align .cap { align-self: stretch; }
         .no-conversation .user, .no-conversation .claude, .no-important .important:not(.pinned) { display: none; }
         .cap[hidden] { display: none; }
-        /* While the settings panel is open, it takes the captions' place. */
-        .settings-open .cap { display: none; }
+        /* The settings panel opens above the captions, which stay in view below it. */
+        .panel { order: -1; }
         .row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; align-items: center; }
         .panel { display: none; flex-direction: column; gap: 10px; width: min(450px, 100%); padding: 12px 14px; border-radius: 14px; color: #f4f6fb;
                  font-size: 13px; background: rgba(10,12,20,.55); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
                  border: 1px solid rgba(255,255,255,.14); }
         .panel.on { display: flex; }
+        .panel { position: relative; }
+        .panel .shut { position: absolute; top: 8px; right: 8px; width: 20px; height: 20px; padding: 0; justify-content: center; border: 0;
+                       border-radius: 50%; background: none; backdrop-filter: none; -webkit-backdrop-filter: none; opacity: .6; }
+        .panel .shut:hover { opacity: 1; background: rgba(255,255,255,.12); }
+        .panel .shut svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
         /* fitPanel() caps its height so its top stays PANEL_TOP below the window's top, clear of the page's search filters; the rest scrolls. */
         .panel { overflow-y: auto; overscroll-behavior: contain; }
         .panel > * { flex-shrink: 0; }
@@ -1117,6 +1137,8 @@
         .panel .vbtn { padding: 3px 10px; font-size: 12px; line-height: 1.4; backdrop-filter: none; -webkit-backdrop-filter: none; border-color: rgba(255,255,255,.28); background: none; }
         .panel .vbtn:hover { background: rgba(255,255,255,.12); }
         .panel .vbtn[aria-pressed="true"] { background: #f4f6fb; color: #121622; border-color: #f4f6fb; }
+        /* The voice speaking now (setSpeakingVoice): a border around its button. */
+        .panel .vbtn.speaking { outline: 2px solid #6fc8ff; outline-offset: 2px; }
         /* A setting changed on its own after starting: Speech to Text handed over to the bridge, or a voice set aside. Amber until
            chosen again; the ⚙ button shows a dot until the panel is opened. */
         .panel .vbtn.failed { text-decoration: line-through; border-color: #f0b43c; color: #f6cf7a; background: rgba(240,180,60,.14); }
@@ -1234,9 +1256,10 @@
         </div>
         <div class="cap past" hidden></div>
         <div class="cap user" aria-live="polite"></div>
-        <div class="cap claude"><button type="button" class="bulb" aria-expanded="false" title="Show the reply's extras" aria-label="Show the reply's extras" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.8 10.6c.6.5.8 1.2.8 1.9V16h6v-.5c0-.7.2-1.4.8-1.9A6 6 0 0 0 12 3z"/></svg></button><div class="extras" hidden></div><span class="claude-text" aria-live="polite"></span></div>
+        <div class="cap claude"><button type="button" class="bulb" aria-expanded="false" title="Show the reply's extras" aria-label="Show the reply's extras" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.8 10.6c.6.5.8 1.2.8 1.9V16h6v-.5c0-.7.2-1.4.8-1.9A6 6 0 0 0 12 3z"/></svg></button><div class="extras" hidden></div><span class="claude-text" aria-live="polite"></span><div class="reading" hidden><button type="button" class="read-back" title="Back a sentence" aria-label="Back a sentence" hidden><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M8 1L1 5l7 4z"/></svg></button><button type="button" class="read-on" title="Hear the rest" aria-label="Hear the rest" hidden><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 1l7 4-7 4z"/></svg></button></div></div>
         <div class="cap notice" role="status"></div>
         <div class="panel" id="cv-settings" role="group" aria-label="Voice settings">
+          <button type="button" class="shut" title="Close settings" aria-label="Close settings"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></button>
           <div class="voices" role="group" aria-labelledby="cv-voices">
             <div class="head"><span id="cv-voices">Voices</span></div>
             <div class="vgroups"></div>
@@ -1320,15 +1343,18 @@
       watch.observe(document.documentElement, { childList: true, subtree: true });
     }
     const $ = (s) => root.querySelector(s);
-    const wrap = $('.wrap'), label = $('.label'), userCap = $('.user'), claudeCap = $('.claude'), claudeText = $('.claude-text'), importantCap = $('.important'), noticeCap = $('.notice'), pastCap = $('.past'), form = $('form'), input = $('form input');
+    const wrap = $('.wrap'), label = $('.label'), userCap = $('.user'), claudeCap = $('.claude'), claudeText = $('.claude-text'), readRow = $('.claude .reading'), moreBtn = $('.claude .read-on'), backBtn = $('.claude .read-back'), importantCap = $('.important'), noticeCap = $('.notice'), pastCap = $('.past'), form = $('form'), input = $('form input');
     // Light mode: the page's body without .dark (localsite), which the row's hovers follow (.light in the styles)
     const syncLight = () => wrap.classList.toggle('light', !document.body.classList.contains('dark'));
     syncLight();
     new MutationObserver(syncLight).observe(document.body, { attributes: true, attributeFilter: ['class'] });
     $('.pill').addEventListener('click', actions.pill);
+    moreBtn.addEventListener('click', (e) => { e.stopPropagation(); actions.playRest(); });
+    backBtn.addEventListener('click', (e) => { e.stopPropagation(); actions.readBack(); });
     const typeBtn = $('.type');
     typeBtn.addEventListener('click', () => { form.classList.toggle('on'); if (form.classList.contains('on')) input.focus(); fitPanel(); });
     const panel = $('.panel'), gear = $('.gear'), modeSel = $('.vmode'), pick = $('.pick'), voiceSel = $('.voice'), hint = $('.voices .hint'), turns = $('.turns'), vgroups = $('.vgroups');
+    let speakingVoice = ''; // The voice speaking now (setSpeakingVoice), outlined in Voices
     // While the panel shows, the column keeps the width it had, so the panel's own width doesn't widen the typing box and Send under it.
     const showPanel = (on) => {
       if (on !== panel.classList.contains('on')) wrap.style.width = on ? `${wrap.getBoundingClientRect().width}px` : '';
@@ -1345,14 +1371,43 @@
     // The panel's top (its Voice and Chosen voice lines) stays at least PANEL_TOP from the window's top, so it isn't behind
     // the page's search filters. When it's taller than the room, its height is capped there and its contents scroll.
     // Again whenever what's in or below it changes, and when the window is resized.
-    const PANEL_TOP = 48;
+    // Below the page's fixed header bar (#main-header in localsite) when one shows at the top over the panel, and below
+    // the search filters' row along the header's bottom (localsite's #mapFilters) while it shows there.
+    const PANEL_TOP = 48, PANEL_GAP = 8, BAR_ROW = 16;
+    let barWatched = false;
+    function panelTopLimit() {
+      const p = panel.getBoundingClientRect();
+      const over = (r) => r.width > 0 && r.height > 0 && r.left < p.right && r.right > p.left;
+      let edge = 0;
+      document.querySelectorAll('#main-header, body > header').forEach((el) => {
+        const pos = getComputedStyle(el).position;
+        if (pos !== 'fixed' && pos !== 'sticky') return;
+        const r = el.getBoundingClientRect();
+        if (r.top <= 1 && over(r)) edge = Math.max(edge, r.bottom);
+      });
+      const bar = document.getElementById('mapFilters');
+      if (bar && !barWatched) {
+        barWatched = true;
+        new MutationObserver(() => requestAnimationFrame(fitPanel)).observe(bar, { subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] }); // Fixed at the top, shown or hidden
+      }
+      if (bar) {
+        const top = edge;
+        bar.querySelectorAll('*').forEach((el) => {
+          const r = el.getBoundingClientRect();
+          if (r.top <= top + BAR_ROW && r.bottom > top && over(r)) edge = Math.max(edge, r.bottom);
+        });
+      }
+      return Math.max(PANEL_TOP, edge ? edge + PANEL_GAP : 0);
+    }
     function fitPanel() {
       if (!panel.classList.contains('on')) return;
       panel.style.maxHeight = '';
-      const top = panel.getBoundingClientRect().top;
-      if (top < PANEL_TOP) panel.style.maxHeight = `${Math.max(120, panel.offsetHeight - (PANEL_TOP - top))}px`;
+      const top = panel.getBoundingClientRect().top, limit = panelTopLimit();
+      if (top < limit) panel.style.maxHeight = `${Math.max(120, panel.offsetHeight - (limit - top))}px`;
     }
     window.addEventListener('resize', fitPanel);
+    window.addEventListener('scroll', () => requestAnimationFrame(fitPanel), { passive: true }); // The search filters scrolling away, or fixed at the top (localsite, on scroll too)
+    if (window.ResizeObserver) { const capsResize = new ResizeObserver(() => fitPanel()); root.querySelectorAll('.cap').forEach((c) => capsResize.observe(c)); } // Captions growing below it
     panel.addEventListener('click', () => requestAnimationFrame(fitPanel)); // Details, which show the choices' descriptions
     panel.addEventListener('change', () => requestAnimationFrame(fitPanel)); // Chosen voice, shown or hidden by the Voice choice
     // Keys: edit=keys in this page's hash, which opens the keys panel here.
@@ -1368,6 +1423,7 @@
       const path = e.composedPath();
       if (!path.includes(panel) && !path.includes(gear) && !path.includes(typeBtn)) showPanel(false);
     }, true);
+    $('.panel .shut').addEventListener('click', () => { showPanel(false); gear.focus(); });
     gear.addEventListener('click', () => { showPanel(!panel.classList.contains('on')); if (panel.classList.contains('on')) (panel.querySelector('.vbtn') || modeSel).focus(); });
     root.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || !panel.classList.contains('on')) return;
@@ -1409,7 +1465,13 @@
       const inside = (n) => !!n && (ctl.contains(n) || (play && play.contains(n))); // The page's play button is slotted, so it's in the page's DOM
       const set = () => { ctlOpen = hover || focus; syncOpen(); };
       ctl.addEventListener('pointerenter', () => { hover = true; set(); });
-      ctl.addEventListener('pointerleave', () => { hover = false; set(); });
+      // Leaving it closes it, even after a click left focus on one of its buttons. Focus from the keyboard keeps it open.
+      ctl.addEventListener('pointerleave', () => {
+        hover = false;
+        const f = root.activeElement || document.activeElement;
+        if (f && inside(f) && !f.matches(':focus-visible')) f.blur();
+        set();
+      });
       ctl.addEventListener('focusin', () => { focus = true; set(); });
       ctl.addEventListener('focusout', (e) => { focus = inside(e.relatedTarget); set(); });
     }
@@ -1421,6 +1483,35 @@
     // A hidden reply leaves the layout once it has faded out, so the important box moves down into its place.
     // instant: hidden at once, without the fade, as when Shrink hides it.
     let replyText = '', collapseTimer;
+    // The reply's text with the cursor where its reading stopped (setStop), found by that sentence's start in the text.
+    // canBack: there's a sentence before the cursor (or before the reply's end) to move it back to.
+    // readFrom: the first sentence the play triangle is reading, highlighted from there to the cursor (or the end).
+    let stopAt = '', stopPlay = false, stopBack = false, readFrom = '';
+    function showText(t, fromChanged) {
+      const at = stopAt && !asideShown ? findStop(t, stopAt) : -1;
+      const from = readFrom && !asideShown ? findStop(t, readFrom) : -1;
+      const parts = []; let i = 0, now = null;
+      if (from >= 0 && (at < 0 || from < at)) {
+        i = at < 0 ? t.length : at;
+        now = Object.assign(document.createElement('mark'), { className: 'now', textContent: t.slice(from, i).trimEnd() });
+        parts.push(t.slice(0, from), now);
+      }
+      if (at < 0) parts.push(t.slice(i));
+      else parts.push(t.slice(i, at).trimEnd(), Object.assign(document.createElement('span'), { className: 'stop' }), ' ' + t.slice(at));
+      claudeText.replaceChildren(...parts);
+      if (now && fromChanged) {
+        const r = now.getBoundingClientRect(), b = claudeCap.getBoundingClientRect();
+        if (r.top < b.top || r.bottom > b.bottom - 26) claudeCap.scrollTop += r.top - b.top - 8;
+      }
+      moreBtn.hidden = at < 0 || !stopPlay;
+      backBtn.hidden = asideShown || !stopPlay || !stopBack || (!!stopAt && at < 0);
+      readRow.hidden = moreBtn.hidden && backBtn.hidden;
+    }
+    function findStop(t, sentence) {
+      const s = sentence.trim();
+      for (const part of [s, s.slice(0, 40), s.slice(0, 16)]) { const i = part ? t.indexOf(part) : -1; if (i >= 0) return i; }
+      return -1;
+    }
     const showReply = (on, instant) => {
       clearTimeout(collapseTimer);
       if (on) claudeCap.hidden = false;
@@ -1547,7 +1638,7 @@
       pastCap.scrollTop = list.length > 1 ? pastCap.scrollHeight : 0; // Show All opens at the latest
     };
     const expanded = () => !pastCap.hidden || (!claudeCap.hidden && claudeCap.style.opacity !== '0' && !!claudeText.textContent);
-    const expand = () => { showPast(null); claudeText.textContent = replyText; asideShown = false; bulb.hidden = !extras; clearTimeout(fadeTimer); showReply(true); };
+    const expand = () => { showPast(null); asideShown = false; showText(replyText); bulb.hidden = !extras; clearTimeout(fadeTimer); showReply(true); };
     const shrink = () => { showPast(null); showReply(false, true); };
     // A chosen conversation's colors and motion: those of its last reply with a mood.
     const lastMood = (c) => {
@@ -1593,7 +1684,14 @@
         if (!aside) { replyText = t; if (!t) { extras = null; if (!pastCap.hidden) showPast(null); } }
         asideShown = !!aside; bulb.hidden = asideShown || !extras;
         if (asideShown) showExtras(false);
-        claudeText.textContent = t; showReply(true); clearTimeout(fadeTimer);
+        showText(t); showReply(true); clearTimeout(fadeTimer);
+      },
+      /** Where the reading of the reply stopped: the first sentence not read aloud ('' when all of it was), and whether
+       *  the play triangle can read on from there now (during a conversation). */
+      setStop(sentence, canPlay, canBack, from) {
+        const fromChanged = (from || '') !== readFrom;
+        stopAt = sentence || ''; stopPlay = !!canPlay; stopBack = !!canBack; readFrom = from || '';
+        showText(asideShown ? claudeText.textContent : replyText, fromChanged);
       },
       /** The finished reply's extras (replyExtras), for the light bulb. */
       extras(x) { extras = x && (x.thinking || x.tags.length || x.mood || x.calls.length || x.tools.length || x.words.length) ? x : null; bulb.hidden = asideShown || !extras; },
@@ -1648,6 +1746,8 @@
               const b = make('button', `vbtn${v.failed ? ' failed' : ''}`, v.name);
               b.type = 'button';
               b.setAttribute('aria-pressed', String(!!v.on));
+              b.dataset.voice = v.id;
+              b.classList.toggle('speaking', v.id === speakingVoice);
               b.title = v.failed ? `Not speaking: ${v.failed}` : v.note || '';
               b.addEventListener('click', () => actions.toggleVoice(v.id));
               row.append(b);
@@ -1664,6 +1764,11 @@
           return box;
         }));
         fitPanel();
+      },
+      /** id: the voice speaking now, outlined in Voices while it speaks, or '' once speech stops. */
+      setSpeakingVoice(id) {
+        speakingVoice = id || '';
+        vgroups.querySelectorAll('.vbtn').forEach((b) => b.classList.toggle('speaking', !!speakingVoice && b.dataset.voice === speakingVoice));
       },
       /** Text Output: { conversation, important, align, words, sets } as booleans. noWords: the page turned the floating words off (data-words). */
       /** Listening: { overlap, endPause, micBack }; noSR: no speech recognition here, so the section is hidden. */
@@ -1776,6 +1881,16 @@
     (listeners[type] || []).forEach((fn) => { try { fn(detail); } catch (e) { console.error(e); } });
     host.dispatchEvent(new CustomEvent('voice-chat:' + type, { detail }));
   };
+  // The voice speaking now, or '' once speech stops: outlined in the ⚙ panel's Voices, and the speaker event for the
+  // Talk Circle's agent circles (talk-circle.js).
+  let speakerId = '';
+  function speakerNow(id) {
+    id = id || '';
+    if (id === speakerId) return;
+    speakerId = id;
+    ui.setSpeakingVoice(id);
+    emit('speaker', { id });
+  }
 
   // Brave exposes SpeechRecognition but disables the service behind it, so every attempt ends in a "network" error.
   // Chrome on Mac (tested Nov 2026, Chrome 157 on macOS) counts as able to listen, and its recognition starts and reaches
@@ -1814,7 +1929,8 @@
   let history = [], pending = '', sendTimer = null, idleTimer = null, abortCtl = null, queuedTurn = '';
   // Only the start of a reply is spoken (SPOKEN_SENTENCES, or fewer once SPOKEN_WORDS is passed); the screen shows all of it, and the rest waits in unspoken.
   const SPOKEN_SENTENCES = 2, SPOKEN_WORDS = 40;
-  let unspoken = [], spokenN = 0, spokenW = 0;
+  let unspoken = [], spokenN = 0, spokenW = 0, said = []; // said: the reply's sentences given to the voice, in order
+  let readingFrom = ''; // the first sentence speakRest is reading, highlighted in the reply until the speech stops
   let speakQueue = [], speaking = null, streamDone = true, ttsUnlocked = false, voice = null, currentSentence = '';
   // Server voices (shared/tts/, js/voice-audio.js): the voice speaking now, its player, and the Audio element it plays
   // through, unlocked at the page's first tap. kokoroWebState, for Kokoro in this browser: '', agreed (in an earlier
@@ -1836,6 +1952,14 @@
       if (mode === 'speaking' || mode === 'thinking') return holdReply();
       if (mode === 'listening') return endConversation(false);
       if (mode === 'wake') return beginConversation('');
+    },
+    playRest() { // The reply's play triangle (setStop)
+      unlockAudio();
+      if (unspoken.length && (mode === 'listening' || mode === 'speaking')) speakRest();
+    },
+    readBack() { // The reply's back arrow (setStop)
+      unlockAudio();
+      readBack();
     },
     typed(text) {
       unlockAudio();
@@ -1896,7 +2020,10 @@
     if (m === 'speaking' && mode !== 'speaking' && Date.now() >= echoUntil) { echoWords = []; echoStarts = new Set(); } // a new stretch of Claude's voice
     if (mode === 'speaking' && m !== 'speaking') echoUntil = Date.now() + ECHO_TAIL;
     if (m === 'speaking' && mode !== 'speaking') lookHere();
+    if (mode === 'speaking' && m !== 'speaking') readingFrom = '';
     mode = m; micHold(m === 'speaking');
+    if (unspoken.length || said.length) markStop(); // The back arrow and play triangle show only during a conversation
+    if (m !== 'speaking') speakerNow('');
     showState();
     scene.setActivity(m === 'wake' ? 'idle' : m === 'off' ? 'off' : m);
     syncPlayButton();
@@ -2178,8 +2305,9 @@
 
   // "Set My Keys", the button among the Large Words while a key is needed, opens the /keys page's list of keys
   // (keys/key-manager.js, its providers.js and style.css, loaded the first time) on the left of this page, with the words
-  // blurred behind it. A page with #earthFilterCatch (project/goals) holds it there, after its tabs, whose content steps
-  // aside (goals.css). Elsewhere it's laid over the target's left 2/3, lined up as project/goals' #goalsMain is.
+  // blurred behind it. A page can hold it in its own column, after an element marked data-keys-after (project/goals: its
+  // #left-panel, with the tabs, whose content steps aside, goals.css). Elsewhere it's laid over the target's left 2/3,
+  // lined up as project/goals' #goalsMain is.
   let keysPanel = null;
   const loadScriptOnce = (src, loaded) => (loaded() ? Promise.resolve() : new Promise((resolve, reject) => {
     const s = document.createElement('script');
@@ -2214,9 +2342,9 @@
   }
   async function openKeysPanel() {
     if (keysPanel) { keysPanel.querySelector('.voice-chat-keys-close').focus(); return; }
-    const filterCatch = document.getElementById('earthFilterCatch');
+    const after = document.querySelector('[data-keys-after]');
     const panel = keysPanel = document.createElement('section');
-    panel.className = 'voice-chat-keys ' + (filterCatch ? 'inpage' : 'over');
+    panel.className = 'voice-chat-keys ' + (after ? 'inpage' : 'over');
     panel.setAttribute('aria-label', 'Set My Keys');
     panel.innerHTML = `
       <div class="voice-chat-keys-head">
@@ -2228,11 +2356,11 @@
     close.addEventListener('click', closeKeysPanel);
     panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeKeysPanel(); } });
     addKeysStyles();
-    if (filterCatch) filterCatch.after(panel); else host.appendChild(panel);
+    if (after) after.after(panel); else host.appendChild(panel);
     wordField.setBlur(true);
     close.focus({ preventScroll: true });
     // Once the page has made room for it (project/goals raises its column), and only when it's out of view.
-    if (filterCatch) setTimeout(() => {
+    if (after) setTimeout(() => {
       const r = panel.getBoundingClientRect();
       if (r.top < 0 || r.top > innerHeight - 160) window.scrollBy({ top: r.top - innerHeight * 0.3, behavior: reducedMotion ? 'auto' : 'smooth' });
     }, 350);
@@ -2260,7 +2388,7 @@
     }
   }
   // edit=keys in the page's hash (edit is a comma-separated list, e.g. #edit=keys) opens the keys panel too, once the
-  // page has loaded, so a page's own #earthFilterCatch is in place. Closing the panel takes keys out of the list, without
+  // page has loaded, so a page's own place for it (data-keys-after) is in place. Closing the panel takes keys out of the list, without
   // a history entry (localsite's goHashQuiet() when it's loaded).
   function hashEdits() {
     const m = location.hash.match(/[#&]edit=([^&]*)/);
@@ -2560,24 +2688,39 @@
     return setVoicePool(ids);
   }
 
-  // A greeting in that voice, only while there's no conversation, so the recogniser can't take it as something you said.
+  // A greeting in that voice, from the talk circle's voice buttons and the ⚙ panel's Voices, but not over a reply.
+  // While listening, the mic is held during it (as while Claude speaks), so the recogniser doesn't take it as something you said.
+  const GREET_HOLD_MS = 10000; // the longest the mic stays held for a greeting that never ends
+  let greetSeq = 0; // the latest greeting, the only one that lets the mic go
   async function previewVoice(v) {
     v = v || curVoice;
-    if (!v || !(mode === 'off' || mode === 'wake' || mode === 'error')) return;
+    if (!v || !(mode === 'off' || mode === 'wake' || mode === 'error' || mode === 'listening')) return;
     const text = greetingFor(v);
     if (tts) tts.cancel();
     if (player) player.stop();
+    const seq = ++greetSeq;
+    let held = false, holdTimer;
+    const hold = () => {
+      if (mode !== 'listening') return;
+      held = true; micHold(true); echoSpoken(text);
+      holdTimer = setTimeout(release, GREET_HOLD_MS);
+    };
+    function release() { clearTimeout(holdTimer); if (held && seq === greetSeq && mode === 'listening') micHold(false); held = false; }
     if (v.source !== 'browser') {
       if (!usableVoice(v)) return voiceFailed(v, { error: failedSources.get(v.source) || 'it isn’t ready yet' }, true);
       const p = await audioPlayer().catch(() => null);
-      if (!p) return;
+      if (!p || mode === 'thinking' || mode === 'speaking') return;
+      hold();
       const u = p.speak(text, (signal) => fetchSpeech(v, text, signal), `${v.id}|${text}`);
-      u.addEventListener('error', (e) => { voiceFailed(v, e, true); showVoices(); });
+      u.addEventListener('end', release);
+      u.addEventListener('error', (e) => { release(); voiceFailed(v, e, true); showVoices(); });
       return;
     }
     if (!tts || !v.browser) return;
     const u = new SpeechSynthesisUtterance(text);
     u.voice = v.browser; u.lang = v.browser.lang; u.rate = 1.02;
+    u.onend = release; u.onerror = release;
+    hold();
     tts.speak(u);
   }
   if (tts) { pickVoice(); tts.addEventListener && tts.addEventListener('voiceschanged', pickVoice); }
@@ -3277,7 +3420,7 @@
     abortCtl = new AbortController();
     const ctl = abortCtl;
     let raw = '', spokenText = '', moodDone = false, sentenceBuf = '';
-    streamDone = false; unspoken = []; spokenN = 0; spokenW = 0;
+    streamDone = false; unspoken = []; spokenN = 0; spokenW = 0; said = []; readingFrom = ''; markStop();
     ui.claude(''); ui.important('');
     wordField.begin();
     // "Change for response": pick this reply's voice once the mood header is in, before the first sentence is spoken.
@@ -3569,8 +3712,8 @@
   function enqueueSpeech(text, onDone, showWords) {
     if (showWords) { // a sentence of Claude's reply
       const w = unmark(text).split(/\s+/).length;
-      if (spokenN >= SPOKEN_SENTENCES || (spokenN && spokenW + w > SPOKEN_WORDS)) { unspoken.push(text); wordField.sentence(text, null); return; }
-      spokenN++; spokenW += w;
+      if (spokenN >= SPOKEN_SENTENCES || (spokenN && spokenW + w > SPOKEN_WORDS)) { unspoken.push(text); wordField.sentence(text, null); if (unspoken.length === 1) markStop(); return; }
+      spokenN++; spokenW += w; said.push(text);
     }
     if (showWords && audioPaused) { wordField.sentence(text, null); showWords = false; }
     speakQueue.push({ text, onDone, showWords });
@@ -3578,7 +3721,7 @@
   }
   function speakNext() {
     const item = speakQueue.shift();
-    if (!item) { speaking = null; currentSentence = ''; if (streamDone) afterSpeech(); return; }
+    if (!item) { speaking = null; currentSentence = ''; speakerNow(''); if (streamDone) afterSpeech(); return; }
     if (mode !== 'speaking') setMode('speaking');
     const spoken = unmark(item.text); // item.text may hold marked word groups, for the word field
     currentSentence = spoken;
@@ -3616,7 +3759,7 @@
       if (item.showWords) wordField.sentence(item.text, u);
       wait = setTimeout(() => fallback({ error: `${v.label} took too long`, slow: true }), audioPaused ? 1e9 : waitFor(v));
       u.addEventListener('boundary', () => scene.pulse(0.06 + 0.12 * (scene.state.energy || 0)));
-      u.addEventListener('start', () => { clearTimeout(wait); begun = true; voiceBlockNoted = false; scene.pulse(0.15); echoSpoken(spoken); started(); });
+      u.addEventListener('start', () => { clearTimeout(wait); begun = true; voiceBlockNoted = false; speakerNow(v.id); scene.pulse(0.15); echoSpoken(spoken); started(); });
       u.addEventListener('end', () => { if (speaking === item) finish(); });
       u.addEventListener('error', (e) => {
         if (begun) return finish();
@@ -3636,7 +3779,7 @@
     u.lang = (voice && voice.lang) || cfg.lang; u.rate = 1.02; u.pitch = 1;
     u.onboundary = (ev) => { if (ev.name === 'word' || ev.name === undefined) scene.pulse(0.06 + 0.12 * (scene.state.energy || 0)); };
     let started = false;
-    u.onstart = () => { started = true; voiceBlockNoted = false; scene.pulse(0.15); echoSpoken(spoken); };
+    u.onstart = () => { started = true; voiceBlockNoted = false; speakerNow(u.voice ? `browser:${u.voice.voiceURI}` : ''); scene.pulse(0.15); echoSpoken(spoken); };
     u.onend = finish;
     u.onerror = (e) => {
       // Browsers refuse to speak ("not-allowed") until the page has had a click or key press, and when the site's
@@ -3652,7 +3795,7 @@
       tts.resume();
     }
     tts.speak(u);
-    if (!audioPaused) setTimeout(() => { if (!started && !finished && !audioPaused) tts.resume(); }, 1000);
+    if (!audioPaused) setTimeout(() => { if (!started && currentSentence === spoken && !audioPaused) tts.resume(); }, 1000);
   }
   function afterSpeech() {
     wordField.finish();
@@ -3666,11 +3809,29 @@
   const CONTINUE_RE = /^\s*(?:[a-z']{1,6}[\s,]+){0,2}(?:contin\w*|conversation|go on|go ahead|keep going|carry on|resume|next|yes|yeah|yep|sure|ok(?:ay)?|please|the rest|more|(?:tell me|say) (?:the rest|more))[\s.!]*$/i;
   function speakRest() {
     const rest = unspoken; unspoken = []; spokenN = 0; spokenW = 0;
+    if (rest.length && (mode !== 'speaking' || !readingFrom)) readingFrom = unmark(rest[0]);
     rest.forEach((t) => enqueueSpeech(t, null, true)); // the same limits apply, so what's still over goes back to unspoken
+    markStop();
+  }
+  // The reply's caption marks where its reading stopped, with a play triangle that reads on (speakRest) during a conversation.
+  function markStop() {
+    const live = mode === 'listening' || mode === 'speaking' || mode === 'thinking';
+    ui.setStop(unspoken.length ? unmark(unspoken[0]) : '', live, said.length > 0, readingFrom);
+  }
+  // The back arrow: while a sentence is being read, the reading stops with the cursor before it (holdReply); after
+  // that, each click moves the cursor back one more sentence. The play triangle reads on from the cursor.
+  function readBack() {
+    if (mode === 'speaking' || mode === 'thinking') return holdReply();
+    if (mode !== 'listening' || !said.length) return;
+    unspoken.unshift(said.pop()); spokenN = 0; spokenW = 0;
+    markStop();
   }
   function holdReply() {
-    unspoken = [speaking, ...speakQueue].filter((it) => it && it.showWords).map((it) => it.text).concat(unspoken);
+    const back = [speaking, ...speakQueue].filter((it) => it && it.showWords).map((it) => it.text);
+    said = said.slice(0, Math.max(0, said.length - back.length));
+    unspoken = back.concat(unspoken);
     interrupt();
+    markStop();
     if (unspoken.length) ui.note('Paused. Say “continue” to hear the rest.', 5000);
   }
   function interrupt() {
@@ -3872,6 +4033,8 @@
     /** Stops what Claude is saying, or replying, now; the conversation goes on, listening. Such as a page's question cut
         short for the next one (engine/js/trivia.js). */
     stop: () => { if (mode === 'speaking' || mode === 'thinking') interrupt(); },
+    /** Resumes Claude after the pause button held it (voice, motion and listening), as the play button does. */
+    resume: () => { if (audioPaused || motionPaused || listenPaused) hold(false); },
     /** Asks Claude something unspoken, outside the conversation: resolves to { mood, actions, text } or null. tools: page tool names it may pick. */
     consult: (prompt, tools) => consult(prompt, tools),
     /** Feed text as if it were spoken (useful for testing and for custom inputs). */

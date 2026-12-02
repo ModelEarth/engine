@@ -29,6 +29,8 @@ $(document).on("change"
    Clicks outside the circle pass through to the map. While the map's lower-left panel (#beanPanel) is open, the circle
    moves up above it and its voice buttons hide (talk-circle.js liftAbove). */
 #fullscreen > .engine-talk { position: absolute; inset: 0; z-index: 101; padding: 16px; box-sizing: border-box; }
+/* "Going back 3 days", as the date's playback starts over (localsite/js/nouislider.min.js), 46px above the map's bottom */
+body { --earth-going-back-bottom: 46px; }
 </style>
 <link rel="stylesheet" href="../localsite/css/nouislider.min.css" />
 

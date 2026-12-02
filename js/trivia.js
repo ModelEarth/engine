@@ -20,7 +20,7 @@
    while the clip plays, VoiceChat.prepare), softly under Claude's voice and while the person answers, and again from its
    start once they've guessed, after one of five sounds when the guess is wrong (playWrong). The voice widget's play-pause button pauses and resumes it. The first question is chosen
    as the card shows, and the next one while each is under way, so its clip is downloaded and, in a Kokoro voice (no fee
-   for its use), its speech made before it's asked (readyAhead). A spinner shows where the Clip button goes until it plays.
+   for its use), its speech made before it's asked (readyAhead). A spinner shows where the Play Clip button goes until it plays.
 
    Music (Trivia.playMusic): every clip of a set in turn, from the card's Play Music button. Trivia.music is the song
    playing, with its image (loaded ahead, so it shows as the song starts: the first as the card shows, the rest, nearest
@@ -60,8 +60,8 @@
   let flow = 0; // The question being asked, so an older one's steps stop
   const audio = new Audio();
   audio.preload = "auto";
-  let clip = null, phase = "", held = false, blocked = false, problem = "";
-  let loading = false; // A clip being looked up or loaded: the card shows a spinner where its Clip button goes, until it plays
+  let clip = null, phase = "", held = false, problem = "";
+  let loading = false; // A clip being looked up or loaded: the card shows a spinner where its Play Clip button goes, until it plays
   let playlist = null; // { set, list, at, src }: every clip of a set, played in turn (playMusic)
   const MOOD_WAIT_MS = 1200; // A song plays this long before Claude is asked for its mood, so quick steps past it ask nothing
 
@@ -387,11 +387,9 @@
       if (until) audio.addEventListener("timeupdate", tick);
       if (audio.paused) loading = true; // Until it's playing ("playing" below)
       const p = audio.play();
-      blocked = false;
       changed();
       p?.then(() => { if (!until) done(); }, (e) => {
         loading = false;
-        blocked = e?.name === "NotAllowedError";
         changed();
         done();
       });
@@ -401,7 +399,6 @@
     audio.pause();
     loading = false;
     held = false;
-    blocked = false;
     phase = "";
   }
   // Softer under Claude's voice and while the person answers; paused once they've answered, until their guess is in.
@@ -624,21 +621,24 @@
       q.picked && el("p", { class: "trivia-result", "data-mark": q.picked === q.answer ? "right" : "wrong",
         text: q.picked === q.answer ? "Right!" : `The answer is ${q.answer}.` }),
       q.picked && reveal.length && el("dl", { class: "trivia-facts" }, ...reveal.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })])),
-      (src || (loading && q.clip)) && el("div", { class: "trivia-clip" },
-        loading && el("span", { class: "trivia-spinner", role: "status", title: "Loading the clip", "aria-label": "Loading the clip" }),
-        src && el("button", { type: "button", class: "trivia-btn", onclick: () => toggleClip(),
-          title: playing ? "Pause the clip" : "Play the clip" }, playing ? "❚❚ Pause clip" : blocked ? "▶ Play clip" : "▶ Clip"),
-        held && el("span", { class: "trivia-muted", text: "Paused with Claude" }),
-        !src ? null : src.kind === "apple"
-          ? el("a", { class: "trivia-badge", href: src.link, target: "_blank", rel: "noopener", title: "Preview courtesy of Apple Music" },
-            el("small", { text: "Listen on" }), "Apple Music")
-          : src.link && el("a", { class: "trivia-source", href: src.link, target: "_blank", rel: "noopener", text: `Public domain recording · ${src.label}` })),
+      // One row: the clip's button (or its spinner), the card's buttons and, at the far right, Apple's badge for its
+      // preview. Below them, while the clip is held with Claude's voice, "Paused with Claude" and a Resume link
+      // (VoiceChat.resume, which resumes both), and a public domain recording's source.
       el("div", { class: "trivia-actions" },
+        loading && q.clip && el("span", { class: "trivia-spinner", role: "status", title: "Loading the clip", "aria-label": "Loading the clip" }),
+        src && el("button", { type: "button", class: "trivia-btn", onclick: () => toggleClip(),
+          title: playing ? "Pause the clip" : "Play the clip" }, playing ? "❚❚ Pause Clip" : "▶ Play Clip"),
         quiz.over ? el("span", { class: "trivia-muted", text: `Done: ${quiz.right} of ${quiz.done} right.` }) : null,
         quiz.at > 0 && el("button", { type: "button", class: "trivia-btn trivia-back", title: "Previous question", "aria-label": "Previous question",
           onclick: () => run(question({ set: set.id, now: true, back: true })) }, backArrow()),
         el("button", { type: "button", class: "trivia-btn trivia-primary", onclick: () => run(question({ set: set.id, now: true })) }, quiz.over ? "Start over" : "Next question"),
-        !quiz.over && el("button", { type: "button", class: "trivia-btn", onclick: () => end() }, "End")),
+        !quiz.over && el("button", { type: "button", class: "trivia-btn", onclick: () => end() }, "Stop"),
+        src?.kind === "apple" && el("a", { class: "trivia-badge trivia-end", href: src.link, target: "_blank", rel: "noopener", title: "Preview courtesy of Apple Music" },
+          el("small", { text: "Listen on" }), "Apple Music")),
+      (held || (src?.kind !== "apple" && src?.link)) && el("div", { class: "trivia-clip" },
+        held && el("span", { class: "trivia-muted" }, "Paused with Claude ",
+          el("button", { type: "button", class: "trivia-link", onclick: () => vc()?.resume?.() }, "Resume")),
+        src?.kind !== "apple" && src?.link && el("a", { class: "trivia-source", href: src.link, target: "_blank", rel: "noopener", text: `Public domain recording · ${src.label}` })),
       problemLine,
     ];
   }
