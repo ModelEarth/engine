@@ -184,13 +184,17 @@ html.talk-circle-talking .talk-circle-hide { opacity: 0; visibility: hidden; }
 .talk-circle-quad:hover { background: rgba(255, 255, 255, 0.22); }
 .talk-circle-quad:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
 /* A 16px ringed circle where the cross's lines meet, so they end at its edge. Its dark fill hides where they cross. It's
-   a handle for swiping the circle: a hand over it, closing while pressed. A tap on it does nothing (talk-circle.js). */
+   a handle for swiping the circle: a hand over it, closing while pressed. A tap on it does nothing, except where the page
+   gives it something to do (talk-circle.js centerBtn, data-talk-center). */
 .talk-circle-swipe { position: relative; }
-.talk-circle-swipe::after {
-  content: ""; position: absolute; left: 50%; top: 50%; translate: -50% -50%; box-sizing: border-box; width: 16px; height: 16px;
+.talk-circle-center {
+  position: absolute; left: 50%; top: 50%; translate: -50% -50%; box-sizing: border-box; width: 16px; height: 16px; margin: 0; padding: 0;
   border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.5); background: #1a2130; cursor: grab;
 }
-.talk-circle-swipe:active::after { cursor: grabbing; }
+.talk-circle-center:active { cursor: grabbing; }
+.talk-circle-center-button { cursor: pointer; }
+.talk-circle-center-button:hover { background: #4a5a78; border-color: #fff; }
+.talk-circle-center-button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
 /* While the swipe icon drags it (talk-circle.js draggable), the circle follows the pointer, over what's beside it. */
 .talk-circle.talk-circle-dragging { position: relative; z-index: 102; cursor: grabbing; }
 /* The talk icon: the circle sent to a corner of #fullscreen, 52px at the upper left. In the lower corners it's 44px, so
@@ -225,7 +229,11 @@ html.talk-circle-talking .talk-circle-hide { opacity: 0; visibility: hidden; }
 .talk-circle-dock-name { font-size: 12px; line-height: 1.2; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85); visibility: hidden; }
 .talk-circle-dock-shown > .talk-circle-dock-name { visibility: visible; }
 .talk-circle-agents-col[hidden] { display: none; }
-.talk-circle-agent { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+/* Buttons that play each voice's greeting */
+.talk-circle-agent { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; pointer-events: auto; }
+.talk-circle-agent:hover .talk-circle-agent-dot { background: rgba(40, 60, 90, 0.6); color: #fff; }
+.talk-circle-agent:focus-visible { outline: none; }
+.talk-circle-agent:focus-visible .talk-circle-agent-dot { outline: 3px solid #fff; outline-offset: 3px; }
 .talk-circle-agent-dot {
   --talk-ring: rgba(150, 215, 255, 0.55); --talk-glow: rgba(90, 170, 255, 0.25);
   box-sizing: border-box; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center;

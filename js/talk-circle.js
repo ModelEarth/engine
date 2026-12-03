@@ -154,12 +154,12 @@
   const POSITIONS = ["center", "right", "upper-left", "upper-right", "lower-left", "lower-right"];
   const CORNERS = ["upper-left", "upper-right", "lower-left", "lower-right"];
   const POS_KEY = "talkCirclePosition";
-  let pos = "center", fullPos = "center", dock = null, swipeIcon = null;
+  let pos = "center", fullPos = "center", dock = null, swipeIcon = null, centerBtn = null;
   // Where a drag let the circle go ("free"), away from the corners: its offset from its centered place, as shares of
   // #fullscreen's width and height, so it keeps its place as the window resizes. Like the right, it isn't kept for the next visit.
   let free = null;
   // The agents (the voices turned on, which take turns speaking) as circles under the talk icon's place in the upper
-  // left, each with its name below, and the one speaking now (voice-chat.js's speaker event) highlighted. They stay
+  // left, each with its name below, and the one speaking now (voice-chat.js's speaker event) highlighted. A click plays its greeting. They stay
   // while the circle is large (center or right), and step aside while it's docked in another corner. "Talk" is under
   // the icon while it's there.
   let agentCol = null, agentList = null, speakerId = "";
@@ -211,8 +211,24 @@
     swipeIcon = el("span", { class: "talk-circle-swipe", role: "group", "aria-label": "Move the circle to a corner" },
       quadrant("upper-left", "M7 7h6l-6 6z"), quadrant("upper-right", "M9 7H3l6 6z"),
       quadrant("lower-left", "M7 9h6L7 3z"), quadrant("lower-right", "M9 9H3l6-6z"));
-    // Its center circle (talk-circle.css ::after) is a handle for swiping, so a tap there doesn't ask the question.
-    swipeIcon.addEventListener("click", (e) => { if (e.target === swipeIcon) e.stopPropagation(); });
+    // Its center circle is a handle for swiping, and a tap there doesn't ask the question. On a page whose #fullscreen says
+    // what a tap does (data-talk-center, such as "Show the fly-through controls"), it's a button for that: the tap
+    // dispatches talk-circle:center on #fullscreen (project/goals/world/flythru.js opens its controls).
+    centerBtn = el("button", { type: "button", class: "talk-circle-center", tabindex: "-1", "aria-hidden": "true" });
+    const labelCenter = () => {
+      const says = fullscreenOf()?.dataset.talkCenter || "";
+      centerBtn.classList.toggle("talk-circle-center-button", !!says);
+      centerBtn.title = says;
+      if (says) { centerBtn.setAttribute("aria-label", says); centerBtn.removeAttribute("aria-hidden"); centerBtn.removeAttribute("tabindex"); }
+    };
+    centerBtn.addEventListener("pointerenter", labelCenter);
+    centerBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const fs = fullscreenOf();
+      if (fs?.dataset.talkCenter) fs.dispatchEvent(new CustomEvent("talk-circle:center", { bubbles: true }));
+    });
+    swipeIcon.append(centerBtn);
+    setTimeout(labelCenter, 4000); // once the page's own scripts have run
     draggable(swipeIcon);
     // Agents (a talk bubble) at the swipe icon's left shows and hides the voice buttons below the circle, and the ⓘ at its right the
     // commands. The three sit 10px above the circle's bottom edge (talk-circle.css .talk-circle-tools).
@@ -1113,10 +1129,17 @@
   }
   function renderAgents() {
     if (!agentCol) return;
-    agentCol.replaceChildren(el("span", { class: "talk-circle-dock-name", text: "Talk" }), ...(agentList || []).map((v) => el("div", { class: "talk-circle-agent", "data-voice": v.id, title: v.source === "browser" ? `${v.name} (Browser)` : `${v.name} (${v.label})` },
-      el("span", { class: "talk-circle-agent-dot", "aria-hidden": "true", text: v.name.charAt(0).toUpperCase() }),
-      el("span", { class: "talk-circle-agent-name", text: v.name }))));
+    agentCol.replaceChildren(el("span", { class: "talk-circle-dock-name", text: "Talk" }), ...(agentList || []).map(agentButton));
     markSpeaker();
+  }
+  // A click plays the voice's greeting, as the ⚙ panel's Voices do when one is turned on (voice-chat.js hearVoice).
+  function agentButton(v) {
+    const named = v.source === "browser" ? `${v.name} (Browser)` : `${v.name} (${v.label})`;
+    const b = el("button", { type: "button", class: "talk-circle-agent", "data-voice": v.id, title: `Hear ${named}`, "aria-label": `Hear ${named}` },
+      el("span", { class: "talk-circle-agent-dot", "aria-hidden": "true", text: v.name.charAt(0).toUpperCase() }),
+      el("span", { class: "talk-circle-agent-name", text: v.name }));
+    b.addEventListener("click", (e) => { e.stopPropagation(); window.VoiceChat?.hearVoice?.(v.id)?.catch((err) => console.warn(err.message)); });
+    return b;
   }
   function markSpeaker() {
     agentCol?.querySelectorAll(".talk-circle-agent").forEach((a) => a.classList.toggle("speaking", !!speakerId && a.dataset.voice === speakerId));
@@ -1133,7 +1156,7 @@
     if (!show) { if (agentCol) agentCol.hidden = true; agentsMoved(); return; }
     if (!agentCol) {
       // Page tabs (#infoTabs, localsite/js/page-tabs.js) start right of it, so they don't cover the circles.
-      agentCol = el("div", { class: "talk-circle-agents-col pagetabs-clear-left", role: "list", "aria-label": "Agents", "data-words-stay": "" });
+      agentCol = el("div", { class: "talk-circle-agents-col pagetabs-clear-left", role: "group", "aria-label": "Agents", "data-words-stay": "" });
       renderAgents();
     }
     if (agentCol.parentElement !== home) home.append(agentCol);

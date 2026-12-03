@@ -24,6 +24,8 @@
  *   data-ui-bottom     px between the controls and the bottom edge (default 16)
  *                      The controls (.voice-chat-ui) carry a data-open attribute while anything shows above their row
  *                      (captions, the typing box, settings or the opened play pill), so the page can make room for it.
+ *                      An element a page appends to them with slot="above" shows just over the row (the fly-through's
+ *                      controls, project/goals/world/flythru.js). It doesn't count for data-open.
  *   data-idle-timeout  seconds of silence before a conversation ends on its own (default 120)
  *   data-agent-name    the agent's name as shown, or a comma-separated list ("Little Bird, Sparrow") whose first is shown
  *                      ("Say “Ok Little Bird”") and any of which starts a conversation (default Claude). localsite.js
@@ -1303,6 +1305,7 @@
         </div>
         <form><input type="text" placeholder="Type to Claude…" aria-label="Message Claude"><button type="submit">Send</button></form>
         <form class="pass"><input type="password" placeholder="Site passphrase" aria-label="Site passphrase" autocomplete="current-password"><button type="submit">Unlock</button></form>
+        <slot name="above"></slot>
         <div class="row">
           <slot name="talk"></slot>
           <button class="kb gear" type="button" title="Voice settings" aria-label="Voice settings" aria-expanded="false" aria-controls="cv-settings">
@@ -2690,7 +2693,7 @@
 
   // A greeting in that voice, from the talk circle's voice buttons and the ⚙ panel's Voices, but not over a reply.
   // While listening, the mic is held during it (as while Claude speaks), so the recogniser doesn't take it as something you said.
-  const GREET_HOLD_MS = 10000; // the longest the mic stays held for a greeting that never ends
+  const GREET_HOLD_MS = 10000; // the longest the mic stays held, and the voice highlighted, for a greeting that never ends
   let greetSeq = 0; // the latest greeting, the only one that lets the mic go
   async function previewVoice(v) {
     v = v || curVoice;
@@ -2701,15 +2704,22 @@
     const seq = ++greetSeq;
     let held = false, holdTimer;
     const hold = () => {
+      holdTimer = setTimeout(release, GREET_HOLD_MS);
+      speakerNow(v.id);
       if (mode !== 'listening') return;
       held = true; micHold(true); echoSpoken(text);
-      holdTimer = setTimeout(release, GREET_HOLD_MS);
     };
-    function release() { clearTimeout(holdTimer); if (held && seq === greetSeq && mode === 'listening') micHold(false); held = false; }
+    function release() {
+      clearTimeout(holdTimer);
+      if (held && seq === greetSeq && mode === 'listening') micHold(false);
+      held = false;
+      if (seq === greetSeq && mode !== 'thinking' && mode !== 'speaking') speakerNow('');
+    }
     if (v.source !== 'browser') {
       if (!usableVoice(v)) return voiceFailed(v, { error: failedSources.get(v.source) || 'it isn’t ready yet' }, true);
       const p = await audioPlayer().catch(() => null);
       if (!p || mode === 'thinking' || mode === 'speaking') return;
+      if (seq !== greetSeq) return; // another voice was picked while the player loaded
       hold();
       const u = p.speak(text, (signal) => fetchSpeech(v, text, signal), `${v.id}|${text}`);
       u.addEventListener('end', release);
@@ -2722,6 +2732,16 @@
     u.onend = release; u.onerror = release;
     hold();
     tts.speak(u);
+  }
+  // Hears a voice (its greeting, as when it's turned on in the ⚙ panel) without changing which are on, from the Talk
+  // Circle's agent circles. As in setVoicePool, one that failed gets another try, and Kokoro in this browser asks first.
+  async function hearVoice(id) {
+    await loadVoices();
+    const v = voiceById(String(id));
+    if (!v) return;
+    failedSources.delete(v.source); failCounts.delete(v.source); notedSources.delete(v.source);
+    if (v.inBrowser && !(await kokoroWebReady(true))) return;
+    return previewVoice(v);
   }
   if (tts) { pickVoice(); tts.addEventListener && tts.addEventListener('voiceschanged', pickVoice); }
 
@@ -4067,6 +4087,8 @@
     /** Turns on these voices (ids from voices()); several take turns. Each one newly on greets you. */
     setVoicePool: (ids) => setVoicePool(ids),
     toggleVoice: (id, on) => toggleVoice(id, on),
+    /** Plays a voice's greeting, as when it's turned on, without turning it on or off. Not over a reply. */
+    hearVoice: (id) => hearVoice(id),
     get voicePool() { return poolIds().slice(); },
     /** The voice speaking now: { id, name, label }. */
     get voice() { return curVoice && { id: curVoice.id, name: curVoice.name, label: curVoice.label }; },
