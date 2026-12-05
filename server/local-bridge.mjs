@@ -10,13 +10,15 @@
 // LOCAL_BACKEND=api answers through the Claude API with ANTHROPIC_API_KEY from .env.
 // POST .../transcribe turns speech into text for browsers whose own speech input is missing or fails (see TRANSCRIBE below).
 // POST .../focus brings the page's tab to the front of its browser, on a Mac (see FOCUS below).
+// POST .../added?page= saves what a 3D world page made from a description (project/goals/world/added.js), and GET lists them
+//   (see ADDED below).
 // GET .../voices and POST .../speak give the widget natural voices (see VOICES below): Kokoro on this computer once it's
 //   installed (npm install --prefix engine/server/kokoro), and Grok, ElevenLabs, OpenAI and Google with their keys.
 // No npm dependencies; needs Node 18+.
 
 import http from 'node:http';
 import { spawn, execFile } from 'node:child_process';
-import { readFileSync, existsSync, statSync, createReadStream, mkdtempSync, readdirSync, writeFileSync, unlinkSync } from 'node:fs';
+import { readFileSync, existsSync, statSync, createReadStream, mkdtempSync, mkdirSync, readdirSync, writeFileSync, unlinkSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -402,11 +404,26 @@ const loadKokoro = () => (kokoroModule ||= import('./kokoro/kokoro.mjs').catch((
 const TTS_EXTRA = { kokoro: { label: 'Kokoro', name: 'Kokoro (on this computer)', local: true, available: kokoroInstalled, load: loadKokoro } };
 const ttsEnv = process.env;
 
+// ---------- added ----------
+// What a 3D world page makes from a description in the talk circle (project/goals/world/added.js): each one's JSON, written to
+// an added folder in the page's own folder, which .gitignore and the webroot's .assetsignore keep out of git and off the site.
+// Only a folder of the webroot that's there already, with no hidden part, and only names of letters, digits and -.
+function addedDir(page) {
+  if (typeof page !== 'string' || !page.startsWith('/')) return null;
+  let dir;
+  try { dir = path.resolve(WEBROOT, '.' + decodeURIComponent(page.replace(/[?#].*$/, ''))); } catch { return null; }
+  if (path.extname(dir)) dir = path.dirname(dir);
+  const rel = path.relative(WEBROOT, dir);
+  if (rel.startsWith('..') || path.isAbsolute(rel) || rel.split(path.sep).some((p) => p.startsWith('.') || p === 'node_modules')) return null;
+  try { return statSync(dir).isDirectory() ? path.join(dir, 'added') : null; } catch { return null; }
+}
+const readAdded = (dir) => (existsSync(dir) ? readdirSync(dir).filter((f) => /^[a-z0-9-]+\.json$/.test(f)).slice(0, 200).flatMap((f) => { try { return [JSON.parse(readFileSync(path.join(dir, f), 'utf8'))]; } catch { return []; } }) : []);
+
 const server = http.createServer(async (req, res) => {
   const origin = req.headers.origin;
   const url = new URL(req.url, 'http://x');
 
-  if (url.pathname === API_PATH || ['/health', '/status', '/transcribe', '/focus', '/presence', '/tabs', '/tabs/stop', '/voices', '/speak'].some((p) => url.pathname === API_PATH + p)) {
+  if (url.pathname === API_PATH || ['/health', '/status', '/transcribe', '/focus', '/presence', '/tabs', '/tabs/stop', '/voices', '/speak', '/added'].some((p) => url.pathname === API_PATH + p)) {
     if (!originAllowed(origin)) { res.writeHead(403); return res.end('Origin not allowed'); }
     const cors = origin ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {};
     const reply = (code, obj) => { res.writeHead(code, { ...cors, 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); };
@@ -470,6 +487,20 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { ...cors, 'content-type': 'application/json', 'cache-control': 'no-store' });
       const now = Date.now();
       return res.end(JSON.stringify({ agent: AGENT, running: [...running.values()].map((r) => ({ ...r, seconds: Math.round((now - r.started) / 1000) })), last: lastRun, transcribe: shownTranscriber(), focus: FOCUS }));
+    }
+    if (url.pathname.endsWith('/added')) {
+      const dir = addedDir(url.searchParams.get('page'));
+      if (!dir) return req.method === 'GET' ? reply(200, { shapes: [] }) : reply(400, { error: 'Not a folder of the webroot' });
+      if (req.method === 'GET') return reply(200, { shapes: readAdded(dir) });
+      if (req.method !== 'POST') return reply(405, { error: 'GET or POST' });
+      let b;
+      try { b = JSON.parse(await readBody(req, 32000)); } catch { b = null; }
+      if (!b || typeof b !== 'object' || typeof b.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,47}$/.test(b.id)) return reply(400, { error: 'A shape with an id of a-z, 0-9 and -' });
+      const file = path.join(dir, b.id + '.json');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(file, JSON.stringify(b, null, 2) + '\n');
+      log(`added: ${path.relative(WEBROOT, file)}`);
+      return reply(200, { ok: true, file: path.relative(WEBROOT, file) });
     }
     if (req.method !== 'POST') { res.writeHead(405, cors); return res.end(); }
 
