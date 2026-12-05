@@ -10,7 +10,8 @@
 // LOCAL_BACKEND=api answers through the Claude API with ANTHROPIC_API_KEY from .env.
 // POST .../transcribe turns speech into text for browsers whose own speech input is missing or fails (see TRANSCRIBE below).
 // POST .../focus brings the page's tab to the front of its browser, on a Mac (see FOCUS below).
-// POST .../added?page= saves what a 3D world page made from a description (project/goals/world/added.js), and GET lists them.
+// POST .../added?page= saves what a 3D world page made from a description (project/goals/world/added.js), GET lists them, and
+// DELETE .../added?page=&id= moves one into the folder's deleted/ (its Delete, in the Assets panel's menu).
 //   With &image=<name>.jpg (or .png) it saves a picture of one, rendered for Claude to review.
 // GET .../voices and POST .../speak give the widget natural voices (see VOICES below): Kokoro on this computer once it's
 //   installed (npm install --prefix engine/server/kokoro), and Grok, ElevenLabs, OpenAI and Google with their keys.
@@ -18,7 +19,7 @@
 
 import http from 'node:http';
 import { spawn, execFile } from 'node:child_process';
-import { readFileSync, existsSync, statSync, createReadStream, mkdtempSync, mkdirSync, readdirSync, writeFileSync, unlinkSync } from 'node:fs';
+import { readFileSync, existsSync, statSync, createReadStream, mkdtempSync, mkdirSync, readdirSync, writeFileSync, unlinkSync, renameSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -428,7 +429,7 @@ const server = http.createServer(async (req, res) => {
     const cors = origin ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {};
     const reply = (code, obj) => { res.writeHead(code, { ...cors, 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); };
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, { ...cors, 'access-control-allow-methods': 'POST, GET, OPTIONS', 'access-control-allow-headers': 'content-type, x-team-passphrase, x-provider-name, x-provider-key', 'access-control-expose-headers': 'x-voice-words, x-voice-source', 'access-control-max-age': '600' });
+      res.writeHead(204, { ...cors, 'access-control-allow-methods': 'POST, GET, DELETE, OPTIONS', 'access-control-allow-headers': 'content-type, x-team-passphrase, x-provider-name, x-provider-key', 'access-control-expose-headers': 'x-voice-words, x-voice-source', 'access-control-max-age': '600' });
       return res.end();
     }
     if (url.pathname.endsWith('/health')) {
@@ -492,7 +493,18 @@ const server = http.createServer(async (req, res) => {
       const dir = addedDir(url.searchParams.get('page'));
       if (!dir) return req.method === 'GET' ? reply(200, { shapes: [] }) : reply(400, { error: 'Not a folder of the webroot' });
       if (req.method === 'GET') return reply(200, { shapes: readAdded(dir) });
-      if (req.method !== 'POST') return reply(405, { error: 'GET or POST' });
+      if (req.method === 'DELETE') { // kept in deleted/, where GET doesn't look, so it can be put back by hand
+        const id = url.searchParams.get('id');
+        if (!id || !/^[a-z0-9][a-z0-9-]{0,47}$/.test(id)) return reply(400, { error: 'An id of a-z, 0-9 and -' });
+        const file = path.join(dir, id + '.json');
+        if (!existsSync(file)) return reply(404, { error: 'Not in the added folder' });
+        const to = path.join(dir, 'deleted', `${id}-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}.json`);
+        mkdirSync(path.dirname(to), { recursive: true });
+        renameSync(file, to);
+        log(`added: deleted ${path.relative(WEBROOT, file)}, kept as ${path.relative(WEBROOT, to)}`);
+        return reply(200, { ok: true, file: path.relative(WEBROOT, to) });
+      }
+      if (req.method !== 'POST') return reply(405, { error: 'GET, POST or DELETE' });
       const image = url.searchParams.get('image');
       if (image) { // a review's picture (added.js review), for Claude's Read to look at
         if (!/^[a-z0-9][a-z0-9-]{0,60}\.(jpg|png)$/.test(image)) return reply(400, { error: 'An image named with a-z, 0-9 and -, as .jpg or .png' });

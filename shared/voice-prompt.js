@@ -124,10 +124,11 @@ ${choose ? `The voices turned on now, which take turns:\n${on.map((v) => `- ${vo
 }
 
 /** The page's tools (the request's "tools" field: MCP tool definitions, from window.pageTools in js/voice-chat.js), checked
-    and capped. The page runs them: the reply names one in an action tag (actionRules). */
+    and capped. The page runs them: the reply names one in an action tag (actionRules). A 3D world page has two dozen, the
+    site's own (voices, the talk circle, the Earth map, trivia) first, so the cap leaves room for the page's after them. */
 export function pageTools(tools) {
   if (!Array.isArray(tools)) return [];
-  return tools.slice(0, 12).map((t) => (t && typeof t === 'object' && /^[A-Za-z][\w-]{0,63}$/.test(t.name)
+  return tools.slice(0, 40).map((t) => (t && typeof t === 'object' && /^[A-Za-z][\w-]{0,63}$/.test(t.name)
     ? { name: t.name, description: clean(t.description, 1500), inputSchema: t.inputSchema && typeof t.inputSchema === 'object' ? t.inputSchema : { type: 'object' } }
     : null)).filter((t) => t && JSON.stringify(t).length <= 12000);
 }
