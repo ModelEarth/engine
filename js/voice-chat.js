@@ -1064,6 +1064,7 @@
         .extras dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; margin: 0 0 9px; }
         .extras dl:last-child { margin-bottom: 0; }
         .extras dt { font-family: ui-monospace, Menlo, monospace; font-size: 12px; opacity: .65; padding-top: 1px; }
+        .extras dt::after { content: ":"; }
         .extras dd { margin: 0; overflow-wrap: anywhere; }
         .extras dd small { display: block; font-size: 12px; opacity: .65; }
         .extras .pick { cursor: pointer; }
@@ -1558,19 +1559,20 @@
         return dl;
       };
       if (extras.thinking) add('Thinking', make('p', 'think', extras.thinking.trim()));
-      extras.tags.forEach((x) => add(x.name.replace(/[_-]+/g, ' ').replace(/^./, (c) => c.toUpperCase()), make('p', '', x.text || '(empty)')));
+      // A tag whose text is a JSON object, and the mood, as "key: value" lines: lists joined with commas, and colors with a swatch
+      const plain = (v) => (Array.isArray(v) ? v.map(plain).join(', ') : v && typeof v === 'object' ? Object.entries(v).map(([k, x]) => `${k}: ${plain(x)}`).join(', ') : String(v).replace(/^#(?=[0-9a-f]{3,8}$)/i, ''));
+      const objectOf = (t) => { try { const o = JSON.parse(t); return o && typeof o === 'object' && !Array.isArray(o) ? o : null; } catch (e) { return null; } };
+      const fields = (o) => {
+        const dl = pairs(Object.entries(o).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k, plain(v)]));
+        const colors = Array.isArray(o.palette) ? o.palette.map((c) => String(c).trim()).filter((c) => /^#?[0-9a-f]{3,8}$/i.test(c)) : [];
+        const dd = colors.length && [...dl.children].find((n) => n.tagName === 'DT' && n.textContent === 'palette')?.nextElementSibling;
+        if (dd) { dd.textContent = ''; colors.forEach((c, i) => { const sw = make('span', 'sw'); sw.style.background = c.startsWith('#') ? c : `#${c}`; dd.append(...(i ? [' '] : []), sw, make('span', 'hex', c.replace(/^#/, '') + (i < colors.length - 1 ? ',' : ''))); }); }
+        return dl;
+      };
+      extras.tags.forEach((x) => { const o = objectOf(x.text); add(x.name.replace(/[_-]+/g, ' ').replace(/^./, (c) => c.toUpperCase()), o ? fields(o) : make('p', '', x.text || '(empty)')); });
       const m = extras.mood;
-      if (m && typeof m === 'object') {
-        const body = make('p');
-        body.append([m.mood, typeof m.energy === 'number' && `energy ${m.energy}`, m.pattern, m.voice && `${m.voice} voice`].filter(Boolean).join(' · '));
-        if (m.topic) body.append(make('br'), `Topic: ${m.topic}`);
-        const colors = (Array.isArray(m.palette) ? m.palette : []).map((c) => String(c).trim()).filter((c) => /^#?[0-9a-f]{3,8}$/i.test(c));
-        if (colors.length) {
-          body.append(make('br'));
-          colors.forEach((c) => { c = c.startsWith('#') ? c : `#${c}`; const sw = make('span', 'sw'); sw.style.background = c; body.append(sw, make('span', 'hex', c)); });
-        }
-        add('Mood', body);
-      } else if (m) add('Mood', make('p', '', m));
+      if (m && typeof m === 'object') add('Mood', fields(m));
+      else if (m) add('Mood', make('p', '', m));
       extras.calls.forEach((c) => {
         const tool = c.tool || (c.params.file_path ? 'Read' : 'Tool call');
         add(`${tool}, written in the reply (not run)`, pairs(Object.entries(c.params).map(([k, v]) => [k, v, PARAM_NOTES[k] && PARAM_NOTES[k](v, c.params)])));
@@ -3279,7 +3281,8 @@
   // playing music (engine/js/trivia.js). tools: the names of the page's tools it may pick from (pageTools()). Resolves to
   // { mood, actions, text }: the reply's mood header (null without one), its action tags ({ name, input }, not run) and
   // the rest of its text. Resolves to null when there's no answer, as without the site's passphrase.
-  async function consult(prompt, tools) {
+  // o.onText(text) is called with the reply so far as it's written, and o.signal (an AbortSignal) stops it.
+  async function consult(prompt, tools, { onText, signal } = {}) {
     const offered = pageTools().filter((t) => !tools || tools.includes(t.name)).map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
     let raw = '';
     try {
@@ -3287,7 +3290,7 @@
         method: 'POST', credentials: viaBridge ? 'same-origin' : 'include',
         headers: { 'content-type': 'application/json',
           ...(ownKey && { 'x-provider-name': ownKey.name, 'x-provider-key': ownKey.key }),
-          ...(passphrase() && { 'x-team-passphrase': passphrase() }) },
+          ...(passphrase() && { 'x-team-passphrase': passphrase() }) }, signal,
         body: JSON.stringify({ messages: [{ role: 'user', content: String(prompt) }], page: location.pathname + location.hash, tab: tabId,
           voice: voiceContext(), output: { conversation: false, important: false, sets: false }, ...(offered.length && { tools: offered }) }),
       });
@@ -3302,11 +3305,11 @@
         buf = lines.pop();
         for (const line of lines) {
           let evt; try { evt = JSON.parse(line); } catch { continue; }
-          if (evt.t === 'text') raw += evt.v;
+          if (evt.t === 'text') { raw += evt.v; try { onText?.(raw); } catch { } }
           else if (evt.t === 'error') return null;
         }
       }
-    } catch (err) { console.warn('[voice-chat] consult', err); return null; }
+    } catch (err) { if (err?.name !== 'AbortError') console.warn('[voice-chat] consult', err); return null; }
     let mood = null;
     const head = raw.match(/<mood>([\s\S]*?)<\/mood>/);
     try { mood = head ? JSON.parse(head[1]) : null; } catch (err) { /* a bad header: no mood */ }
@@ -3490,6 +3493,24 @@
         .catch((err) => { console.warn('[voice-chat] action', tool.name, err); ui.note(`${tool.name}: ${err.message}`, 10000); });
     };
     const runLeadActions = (found) => found.forEach((t) => { if (t.name === 'action') runAction(t.text); });
+    // A mood header that comes later in the reply, as when the agent says a line before it looks at the site's files, is
+    // applied as the reply's mood and taken out of what's shown and said. The light bulb shows it (lateMood).
+    let moodHeld = '', lateMood = null;
+    const pullMoods = (s, final) => {
+      s = moodHeld + s; moodHeld = '';
+      for (;;) {
+        const at = s.indexOf('<mood');
+        if (at < 0) break;
+        const end = s.indexOf('</mood>', at);
+        if (end < 0) { if (!final) { moodHeld = s.slice(at); s = s.slice(0, at); } return s; }
+        const text = s.slice(s.indexOf('>', at) + 1, end).trim();
+        try { const mood = JSON.parse(text); scene.applyMood(mood); scene.pulse(0.35); emit('mood', mood); lateMood = mood; } catch (err) { lateMood = text; }
+        s = s.slice(0, at) + ' ' + s.slice(end + 7).replace(/^[ \t]*\n/, '');
+      }
+      const lt = s.lastIndexOf('<');
+      if (!final && lt >= 0 && '<mood'.startsWith(s.slice(lt))) { moodHeld = s.slice(lt); s = s.slice(0, lt); }
+      return s;
+    };
     let actionHeld = ''; // an action tag still arriving
     const pullActions = (s, final) => {
       s = actionHeld + s; actionHeld = '';
@@ -3514,7 +3535,7 @@
         bodyLead = null; chunk = rest;
       }
       if (tailRaw !== null) { tailRaw += chunk; return showImportant(); }
-      chunk = pullActions(chunk, final);
+      chunk = pullActions(pullMoods(chunk, final), final);
       const st = stripStray(strayHeld + chunk, calls, final);
       strayHeld = st.rest; chunk = st.out;
       let s = held + chunk; held = '';
@@ -3598,6 +3619,7 @@
       const words = parseSummary(sum && sum[1]);
       wordField.summary(words);
       const x = { ...replyExtras(raw), thinking, calls, tools: toolList, words: words || [] };
+      if (!x.mood && lateMood) x.mood = lateMood;
       ui.extras(x);
       const tail = forSpeech(sentenceBuf); sentenceBuf = '';
       if (tail) enqueueSpeech(tail, null, true);
@@ -4056,7 +4078,7 @@
     /** Resumes Claude after the pause button held it (voice, motion and listening), as the play button does. */
     resume: () => { if (audioPaused || motionPaused || listenPaused) hold(false); },
     /** Asks Claude something unspoken, outside the conversation: resolves to { mood, actions, text } or null. tools: page tool names it may pick. */
-    consult: (prompt, tools) => consult(prompt, tools),
+    consult: (prompt, tools, o) => consult(prompt, tools, o),
     /** Feed text as if it were spoken (useful for testing and for custom inputs). */
     /** Claude asks this question aloud, then listens for the answer. context: optional framing sent first in a new conversation.
         note: optional framing for this question only, sent unspoken just before it, such as its answer. */

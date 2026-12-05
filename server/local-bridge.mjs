@@ -10,8 +10,8 @@
 // LOCAL_BACKEND=api answers through the Claude API with ANTHROPIC_API_KEY from .env.
 // POST .../transcribe turns speech into text for browsers whose own speech input is missing or fails (see TRANSCRIBE below).
 // POST .../focus brings the page's tab to the front of its browser, on a Mac (see FOCUS below).
-// POST .../added?page= saves what a 3D world page made from a description (project/goals/world/added.js), and GET lists them
-//   (see ADDED below).
+// POST .../added?page= saves what a 3D world page made from a description (project/goals/world/added.js), and GET lists them.
+//   With &image=<name>.jpg (or .png) it saves a picture of one, rendered for Claude to review.
 // GET .../voices and POST .../speak give the widget natural voices (see VOICES below): Kokoro on this computer once it's
 //   installed (npm install --prefix engine/server/kokoro), and Grok, ElevenLabs, OpenAI and Google with their keys.
 // No npm dependencies; needs Node 18+.
@@ -493,6 +493,18 @@ const server = http.createServer(async (req, res) => {
       if (!dir) return req.method === 'GET' ? reply(200, { shapes: [] }) : reply(400, { error: 'Not a folder of the webroot' });
       if (req.method === 'GET') return reply(200, { shapes: readAdded(dir) });
       if (req.method !== 'POST') return reply(405, { error: 'GET or POST' });
+      const image = url.searchParams.get('image');
+      if (image) { // a review's picture (added.js review), for Claude's Read to look at
+        if (!/^[a-z0-9][a-z0-9-]{0,60}\.(jpg|png)$/.test(image)) return reply(400, { error: 'An image named with a-z, 0-9 and -, as .jpg or .png' });
+        let pic;
+        try { pic = await readBody(req, 6_000_000, true); } catch { return reply(413, { error: 'The picture is too big' }); }
+        const jpg = pic[0] === 0xff && pic[1] === 0xd8, png = pic.toString('latin1', 1, 4) === 'PNG';
+        if (!(image.endsWith('.jpg') ? jpg : png)) return reply(400, { error: 'Not a ' + image.split('.').pop() });
+        const file = path.join(dir, image);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(file, pic);
+        return reply(200, { ok: true, file: path.relative(WEBROOT, file) });
+      }
       let b;
       try { b = JSON.parse(await readBody(req, 32000)); } catch { b = null; }
       if (!b || typeof b !== 'object' || typeof b.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,47}$/.test(b.id)) return reply(400, { error: 'A shape with an id of a-z, 0-9 and -' });
