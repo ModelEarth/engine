@@ -225,10 +225,32 @@ html.talk-circle-talking .talk-circle-hide { opacity: 0; visibility: hidden; }
 /* The agents (the voices turned on) under the talk icon in the upper left, each a circle its size with the name below
    (talk-circle.js placeAgents sets the column's top, left and width from the icon). The one speaking is highlighted. */
 .talk-circle-agents-col { position: absolute; z-index: 101; display: flex; flex-direction: column; align-items: center; gap: 13px; pointer-events: none; }
-/* "Talk" under the talk icon, first in the column. Its space stays while the icon is away, so the agents don't move. */
-.talk-circle-dock-name { font-size: 12px; line-height: 1.2; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85); visibility: hidden; }
-.talk-circle-dock-shown > .talk-circle-dock-name { visibility: visible; }
+/* "Talk" under the talk icon, first in the column. While the icon is away, the agents move up to the top instead. */
+.talk-circle-dock-name { font-size: 12px; line-height: 1.2; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85); display: none; }
+.talk-circle-dock-shown > .talk-circle-dock-name { display: block; }
+/* The page's own icons in the upper left of #fullscreen, in one row (talk-circle.js topLeft), right of the talk icon when
+   that's in the upper left. Where it's over the agents' column, the column goes below it, and when it's empty, to the top. */
+.talk-circle-topleft { position: absolute; z-index: 6; top: 18px; left: 16px; display: flex; align-items: flex-start; gap: 8px; pointer-events: none; transition: left 0.3s ease; }
+.talk-circle-topleft > * { pointer-events: auto; }
+#fullscreen.fullscreen-fixed > .talk-circle-topleft { top: calc(var(--header-h, var(--headerbar-offset, 0px)) + 18px); }
+#fullscreen:has(> .talk-circle-dock[data-pos="upper-left"]:not([hidden])) > .talk-circle-topleft { left: 76px; }
 .talk-circle-agents-col[hidden] { display: none; }
+/* The agents, within the column's max-height (placeAgents: to 12px above #fullscreen's bottom), scrolling past it. Its
+   padding keeps the circles' glow and the names from being cut off, and its margin takes the padding back. Only the first
+   shows until the triangle under them (.talk-circle-agents-more) opens the rest, turning to point up. */
+.talk-circle-agents-list {
+  display: flex; flex-direction: column; align-items: center; gap: 13px; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.35) transparent; padding: 10px 18px; margin: -10px 0;
+}
+.talk-circle-agents-col:not(.talk-circle-agents-open) .talk-circle-agent:not(:first-child) { display: none; }
+.talk-circle-agents-more {
+  flex: none; display: grid; place-items: center; width: 32px; height: 20px; margin: -6px 0 0; padding: 0; border: 0; border-radius: 10px;
+  background: none; color: rgba(255, 255, 255, 0.85); cursor: pointer; pointer-events: auto; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85));
+}
+.talk-circle-agents-more svg { width: 12px; height: 8px; transition: rotate 0.2s ease; }
+.talk-circle-agents-open > .talk-circle-agents-more svg { rotate: 180deg; }
+.talk-circle-agents-more:hover { color: #fff; background: rgba(40, 60, 90, 0.6); }
+.talk-circle-agents-more:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 /* Buttons that play each voice's greeting */
 .talk-circle-agent { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; pointer-events: auto; }
 .talk-circle-agent:hover .talk-circle-agent-dot { background: rgba(40, 60, 90, 0.6); color: #fff; }

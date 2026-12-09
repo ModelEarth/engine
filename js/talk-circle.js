@@ -161,8 +161,9 @@
   // The agents (the voices turned on, which take turns speaking) as circles under the talk icon's place in the upper
   // left, each with its name below, and the one speaking now (voice-chat.js's speaker event) highlighted. A click plays its greeting. They stay
   // while the circle is large (center or right), and step aside while it's docked in another corner. "Talk" is under
-  // the icon while it's there.
-  let agentCol = null, agentList = null, speakerId = "";
+  // the icon while it's there. Only the first shows at first, with a triangle under it for the rest (agentsOpen), and the
+  // list scrolls where it would go past #fullscreen's bottom.
+  let agentCol = null, agentList = null, speakerId = "", agentsOpen = false;
   try {
     const saved = JSON.parse(localStorage.getItem(POS_KEY) || "{}");
     if (CORNERS.includes(saved.pos)) pos = saved.pos;
@@ -1129,7 +1130,20 @@
   }
   function renderAgents() {
     if (!agentCol) return;
-    agentCol.replaceChildren(el("span", { class: "talk-circle-dock-name", text: "Talk" }), ...(agentList || []).map(agentButton));
+    const list = agentList || [], parts = [el("span", { class: "talk-circle-dock-name", text: "Talk" }), el("div", { class: "talk-circle-agents-list" }, ...list.map(agentButton))];
+    if (list.length > 1) {
+      const more = el("button", { type: "button", class: "talk-circle-agents-more" });
+      more.innerHTML = '<svg viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1h10L6 7z" fill="currentColor"/></svg>';
+      more.addEventListener("click", (e) => { e.stopPropagation(); agentsOpen = !agentsOpen; renderAgents(); placeAgents(); });
+      parts.push(more);
+    }
+    agentCol.replaceChildren(...parts);
+    agentCol.classList.toggle("talk-circle-agents-open", agentsOpen);
+    const more = agentCol.querySelector(".talk-circle-agents-more");
+    if (more) {
+      const t = agentsOpen ? "Show only the first agent" : `Show all ${list.length} agents`;
+      more.title = t; more.setAttribute("aria-label", t); more.setAttribute("aria-expanded", String(agentsOpen));
+    }
     markSpeaker();
   }
   // A click plays the voice's greeting, as the ⚙ panel's Voices do when one is turned on (voice-chat.js hearVoice).
@@ -1164,11 +1178,41 @@
     const iconShown = !dock.hidden && pos === "upper-left";
     agentCol.classList.toggle("talk-circle-dock-shown", iconShown);
     const box = iconShown ? dock : dockProbe("upper-left", home);
-    agentCol.style.top = `${box.offsetTop + box.offsetHeight + 4}px`;
-    agentCol.style.left = `${box.offsetLeft}px`;
-    agentCol.style.width = `${box.offsetWidth}px`;
+    // Under the talk icon with "Talk", or without it at the top, where the icon's top would be. Either way below the
+    // page's own icons in the upper left (topLeft) where they're over the column.
+    const left = box.offsetLeft, width = box.offsetWidth, h = home.getBoundingClientRect(), t = topLeft(home).getBoundingClientRect();
+    let top = iconShown ? box.offsetTop + box.offsetHeight + 4 : box.offsetTop;
     if (box !== dock) box.remove();
+    if (t.height && t.left < h.left + left + width && t.right > h.left + left) top = Math.max(top, Math.round(t.bottom - h.top) + 10);
+    agentCol.style.top = `${top}px`;
+    agentCol.style.left = `${left}px`;
+    agentCol.style.width = `${width}px`;
+    agentCol.style.maxHeight = `${Math.max(0, agentsBottom(home) - agentCol.offsetTop - 12)}px`; // Its list scrolls past that
     agentsMoved();
+  }
+  // The page's own icons in the upper left of #fullscreen (project/goals: the tabs icon while the tabs are minimized,
+  // world/panels.js #worldIcons) go in this one row (.talk-circle-topleft, talk-circle.css), right of the talk icon when
+  // that's in the upper left, and in view while Claude's words show (data-words-stay). Pages make it as this does when they
+  // get there first. A change in its size (an icon
+  // showing or hiding) moves the agents.
+  const watchedTopLeft = new WeakSet();
+  function topLeft(home) {
+    let row = home.querySelector(":scope > .talk-circle-topleft");
+    if (!row) home.append(row = el("div", { class: "talk-circle-topleft", "data-words-stay": "" }));
+    if (!watchedTopLeft.has(row) && window.ResizeObserver) { watchedTopLeft.add(row); new ResizeObserver(() => placeAgents()).observe(row); }
+    return row;
+  }
+  // Where the column ends, in home's box: its bottom, or within the window, and above a control under the column there,
+  // such as localsite's #beanToggle in the lower left.
+  function agentsBottom(home) {
+    const h = home.getBoundingClientRect(), c = agentCol.getBoundingClientRect(), x = c.left + c.width / 2;
+    const floor = Math.min(h.bottom, innerHeight);
+    let bottom = floor;
+    for (let y = floor - 4; y > floor - 120; y -= 8) {
+      const hit = document.elementsFromPoint(x, y).map((e) => e.closest("button, a, [role=button]")).find((e) => e && !agentCol.contains(e));
+      if (hit) bottom = Math.min(bottom, hit.getBoundingClientRect().top);
+    }
+    return bottom - h.top;
   }
   // Page tabs make room for the column (page-tabs.js .pagetabs-clear-left) when it shows, hides or changes size.
   let agentsAt = "";
