@@ -1184,7 +1184,12 @@
     let top = iconShown ? box.offsetTop + box.offsetHeight + 4 : box.offsetTop;
     if (box !== dock) box.remove();
     if (t.height && t.left < h.left + left + width && t.right > h.left + left) top = Math.max(top, Math.round(t.bottom - h.top) + 10);
-    agentCol.style.top = `${top}px`;
+    // On a fixed #fullscreen (behind localsite's header), the header's height is left to CSS, as for the talk icon and the
+    // page's icons (talk-circle.css), so the column follows it as localsite sets it and as the header hides on scroll.
+    const fixed = home.classList.contains("fullscreen-fixed");
+    const headerVar = "var(--header-h, var(--headerbar-offset, 0px))";
+    const header = fixed ? parseFloat(getComputedStyle(home).getPropertyValue("--header-h")) || parseFloat(getComputedStyle(home).getPropertyValue("--headerbar-offset")) || 0 : 0;
+    agentCol.style.top = fixed ? `calc(${headerVar} + ${top - header}px)` : `${top}px`;
     agentCol.style.left = `${left}px`;
     agentCol.style.width = `${width}px`;
     agentCol.style.maxHeight = `${Math.max(0, agentsBottom(home) - agentCol.offsetTop - 12)}px`; // Its list scrolls past that

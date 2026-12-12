@@ -36,7 +36,8 @@
  *                      listening; otherwise it does its own job.
  *   data-words         "false" to skip the keywords that float over the target while Claude speaks
  *   data-words-replace CSS selector of content to fade out while keywords show (default: the target's own content,
- *                      except elements marked data-words-stay, such as a scene picture behind the words).
+ *                      except elements marked data-words-stay, such as a scene picture behind the words, and scenes:
+ *                      a canvas, iframe or video, or an element holding one, such as a 3D world).
  *                      An element with data-words-dim="0.7" fades only to that opacity instead, staying in view and clickable.
  *                      Words keep clear of the target's own controls (positioned, with a z-index above 1) and of elements
  *                      anywhere on the page marked data-words-avoid. Words that end up behind the widget's captions or
@@ -749,11 +750,14 @@
     }
     const watchCovers = () => { if (!coverFrame) coverFrame = requestAnimationFrame(dimCovered); };
 
-    // The target's own content (e.g. the demo's heading) steps aside while words are showing.
+    // The target's own content (e.g. the demo's heading) steps aside while words are showing. A scene stays in view
+    // behind the words, as with data-words-stay, rather than leaving the mood canvas in its place: a canvas, iframe or
+    // video, or an element holding one (project/goals/world's 3D worlds and episodes).
+    const isScene = (c) => c.matches('canvas, iframe, video') || !!c.querySelector('canvas, iframe, video');
     const pageEls = () => (ds.wordsReplace ? [...document.querySelectorAll(ds.wordsReplace)]
       : host === document.body ? []
       : [...host.children].filter((c) => c !== layer && c.tagName !== 'SCRIPT' && !c.hasAttribute('data-words-stay')
-        && !/\bvoice-chat-/.test(c.getAttribute('class') || '')));
+        && !/\bvoice-chat-/.test(c.getAttribute('class') || '') && !isScene(c)));
     const showPage = (on) => pageEls().forEach((c) => { c.style.transition = 'opacity .6s ease'; c.style.opacity = on ? '' : (c.dataset.wordsDim || '0'); });
     const span = () => Math.min(layer.clientWidth, layer.clientHeight * 1.6);
     // While motion is paused, words still come and go, but without moving: entrances and exits jump to their end, and the drift holds.
