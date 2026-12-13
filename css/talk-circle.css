@@ -167,6 +167,15 @@ html.talk-circle-talking .talk-circle-hide { opacity: 0; visibility: hidden; }
 .talk-circle-tools > :is(.talk-circle-agents, .talk-circle-info) { align-self: end; translate: 0 calc(-1 * var(--talk-tools-lift, 0px)); }
 .talk-circle-tools > .talk-circle-agents { grid-column: 1; justify-self: end; }
 .talk-circle-tools > .talk-circle-info { grid-column: 3; justify-self: start; }
+/* The × that closes the circle into its talk icon (talk-circle.js closeCircle): centered on the circle's line at its upper
+   right, 45° up from its center (50% ± 50%·cos 45°), on a darker background so the line doesn't show through it. Not
+   while the circle is small, nor where it has no talk icon (hidden). */
+.talk-circle > .talk-circle-close {
+  position: absolute; left: 85.355%; top: 14.645%; translate: -50% -50%; z-index: 1;
+  background: rgba(10, 12, 20, 0.78); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+}
+.talk-circle > .talk-circle-close:hover { background: rgba(40, 46, 60, 0.92); }
+.talk-circle > .talk-circle-close[hidden], .talk-circle-small > .talk-circle-close, .talk-circle-compact .talk-circle-close { display: none; }
 .talk-circle-voice.talk-circle-agents[aria-expanded="true"] { border-color: rgba(150, 215, 255, 0.95); box-shadow: inset 0 0 0 1px rgba(150, 215, 255, 0.95), 0 0 10px rgba(90, 170, 255, 0.45); }
 .talk-circle-swipe {
   grid-column: 2; display: grid; grid-template-columns: 1fr 1fr; box-sizing: border-box; overflow: hidden;

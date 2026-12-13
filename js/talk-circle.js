@@ -66,10 +66,12 @@
    half of #fullscreen, back to the center, or into a corner as a small talk icon: the upper left, the upper right (left
    of localsite's control stack there), the lower left, or the lower right before the voice widget's ⚙ (its slot "talk").
    The round swipe icon at the circle's bottom has a quadrant for each corner, whose arrowhead sends
-   it there. Dragged, it carries the circle, which shrinks into a corner's talk icon as it nears it, and elsewhere stays where it's let go (draggable). A tap on the talk icon brings the circle back, and a swipe on it moves it to another corner. Where it is stays for the next visit (localStorage). Pages can make room: profile/footprint's map
+   it there. Dragged, it carries the circle, which shrinks into a corner's talk icon as it nears it, and elsewhere stays where it's let go (draggable). A tap on the talk icon brings the circle back, and a swipe on it moves it to another corner. The × on the circle's line at its upper right closes it into the talk icon, in the corner it was last in, else the lower right (closeCircle). Where it is stays for the next visit (localStorage). Pages can make room: profile/footprint's map
    panel moves down below the icon in the upper left (footprint-map.css).
    A page where the circle isn't large at first starts with the icon: data-talk-icon on the circle's div or on
    #fullscreen names the corner, lower-right when empty (profile/trade/advantage/, by localsite.js initFullscreenTalk).
+   A page whose circle should start large even where this browser last closed it has data-talk-open instead
+   (project/goals/world/energy/).
    The widget's "Enable voice" (its voice-chat:enable event) then brings the circle back, as a tap on the icon does.
 
    Page actions (localsite.js registerPageTool, run from an action tag in Claude's reply): show_voices, hide_voices,
@@ -154,7 +156,9 @@
   const POSITIONS = ["center", "right", "upper-left", "upper-right", "lower-left", "lower-right"];
   const CORNERS = ["upper-left", "upper-right", "lower-left", "lower-right"];
   const POS_KEY = "talkCirclePosition";
-  let pos = "center", fullPos = "center", dock = null, swipeIcon = null, centerBtn = null;
+  let pos = "center", fullPos = "center", dock = null, swipeIcon = null, centerBtn = null, closeBtn = null;
+  // The corner the circle was last docked in, where its × sends it (closeCircle), kept for the next visit too.
+  let lastCorner = "lower-right";
   // Where a drag let the circle go ("free"), away from the corners: its offset from its centered place, as shares of
   // #fullscreen's width and height, so it keeps its place as the window resizes. Like the right, it isn't kept for the next visit.
   let free = null;
@@ -167,6 +171,8 @@
   try {
     const saved = JSON.parse(localStorage.getItem(POS_KEY) || "{}");
     if (CORNERS.includes(saved.pos)) pos = saved.pos;
+    if (CORNERS.includes(saved.corner)) lastCorner = saved.corner;
+    else if (CORNERS.includes(saved.pos)) lastCorner = saved.pos;
   } catch (e) { /* Not kept in this browser */ }
 
   function el(tag, attrs = {}, ...children) {
@@ -245,6 +251,12 @@
     infoBtn.addEventListener("click", (e) => { e.stopPropagation(); if (commandsShown()) hideCommands(); else showVoicesTab().catch((err) => console.warn(err.message)); });
     tools = el("span", { class: "talk-circle-tools" }, agentsBtn, swipeIcon, infoBtn);
     zone.append(tools);
+    // An × in a circle on the circle's line at its upper right, which closes it into its talk icon (closeCircle).
+    closeBtn = el("button", { type: "button", class: "talk-circle-voice talk-circle-more talk-circle-close", title: "Close the talk circle",
+      "aria-label": "Close the talk circle" });
+    closeBtn.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`;
+    closeBtn.addEventListener("click", (e) => { e.stopPropagation(); closeCircle(); });
+    zone.append(closeBtn);
     dock =el("button", { type: "button", class: "talk-circle-dock", "aria-label": "Talk circle", title: "Tap to bring back the talk circle, or swipe to move it" });
     dock.innerHTML = `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.5L3 21l2-5.4A8.5 8.5 0 1 1 21 11.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 10.5v2M12 9v5M15 10.5v2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
     dock.hidden = true;
@@ -279,7 +291,9 @@
     if (!area.isConnected) (opts.parent || document.body).append(area);
     // Starting as the talk icon (data-talk-icon), whatever this browser last chose; a move from it is kept as usual.
     const startIcon = area.dataset.talkIcon ?? fullscreenOf()?.dataset.talkIcon;
-    if (startIcon != null && movable()) pos = CORNERS.includes(startIcon) ? startIcon : "lower-right";
+    if (startIcon != null && movable()) pos = lastCorner = CORNERS.includes(startIcon) ? startIcon : "lower-right";
+    // Starting large, whatever this browser last chose (data-talk-open, as project/goals/world/energy/ does)
+    else if ((area.dataset.talkOpen ?? fullscreenOf()?.dataset.talkOpen) != null && movable()) pos = "center";
     // The voice widget's events don't bubble up from its target (#fullscreen), so they're heard capturing.
     document.addEventListener("voice-chat:state", (e) => {
       const st = e.detail?.state;
@@ -1079,6 +1093,7 @@
     area.classList.toggle("talk-circle-bean", lift);
     area.classList.toggle("talk-circle-side", side);
     area.classList.toggle("talk-circle-movable", movable());
+    closeBtn.hidden = !movable(); // Only where it has a talk icon to close into
     syncInfo();
     const room = !corner && (side || !opts.show || opts.show()) && (side ? () => placeSide(pageBox) : opts.place || placeCentered)(area) && (lift || fitVoices());
     if (room && beanRight && overPanel(panel)) {
@@ -1105,10 +1120,15 @@
     if (!(POSITIONS.includes(p) || (p === "free" && free)) || !movable()) return false;
     pos = p;
     if (!CORNERS.includes(p)) fullPos = p;
-    try { localStorage.setItem(POS_KEY, JSON.stringify({ pos, full: fullPos })); } catch (e) { /* Not kept */ }
+    else lastCorner = p;
+    try { localStorage.setItem(POS_KEY, JSON.stringify({ pos, full: fullPos, corner: lastCorner })); } catch (e) { /* Not kept */ }
     if (docked()) setSmall(false);
     place();
     return true;
+  }
+  // The circle's ×: into its talk icon, in the corner it was last docked in, else the lower right before the voice widget's ⚙.
+  function closeCircle() {
+    return docked() || moveTo(lastCorner);
   }
   // The talk icon in its corner of #fullscreen, or in the lower right before the voice widget's ⚙ (its slot "talk").
   function placeDock(show) {
