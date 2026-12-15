@@ -47,6 +47,20 @@
    #info=voices (or another tab) in the hash, they open on load, and otherwise they start in localsite's mini nav pill,
    as its expand icon. While they're open, the circle moves to the space at their right (placeSide).
 
+   The person icon on the circle's line at its lower left opens the Gesture motion view (project/motion, in an iframe with
+   ?embed) in the center of the circle: the camera turns on, and lines or a character copy your movements over the page,
+   as chosen on that page (toggleMotion). The question moves below it, and the circle still takes taps. The camera
+   turns off when the icon is clicked again, or once the circle hides or closes into its talk icon.
+   Meanwhile gestures apply to the page: they point, click and scroll there (project/motion/panels.js MotionPanels.surround),
+   and a swipe sideways changes the question, as the arrow keys do. A menu button at the circle's lower right
+   (toggleMotionMenu) opens that page's panels: Gestures, Eye pointer, Try it here along the bottom of the window, and
+   About gestures. The circle moves to the space they leave (motionBox).
+   Transend in that menu takes the character out of the circle to fill the window, over the page (transend). Meanwhile the
+   circle waits small at the lower right, and its menu has In circle instead, which brings the character back.
+   While the view is open, the hash holds what's chosen in it (motionHash), and a hash with any of these opens the view
+   once the circle shows, as in #motion.character=santa&motion.zoom=2 (project/motion/panels.js lists the names).
+   motion.view is circle, or full for Transend, and motion.panels the open panels. Closing the view clears them.
+
    Music trivia (TRIVIA): questions from feed/music beside this folder, asked aloud with a clip of each song (js/trivia.js).
    The Music tab shows the question under way above its commands and feed/music/README.md, and opens as a quiz starts
    (on narrow windows the tabs close instead, for the question across the top with the circle below it).
@@ -139,6 +153,11 @@
   let infoTabs = null; // The commands' page tabs, once opened
   const INFO = SCRIPT ? new URL("../info/", SCRIPT).href : "/engine/info/";
   const INFO_TABS = [["weather", "Weather"], ["voices", "Voices"], ["locations", "Locations"], ["music", "Music"]];
+  const MOTION = SCRIPT ? new URL("../../project/motion/?embed", SCRIPT).href : "/project/motion/?embed";
+  let motionBtn = null, motionView = null; // The person icon, and the Gesture motion view while it's open
+  let transended = false; // Whether that view fills the window instead of the circle
+  let motionMenuBtn = null, motionMenu = null; // The button for its panels, and their menu
+  const MOTION_MIN = 60; // The smallest circle beside its panels
   const FEED = SCRIPT ? new URL("../../feed/", SCRIPT).href : "/feed/";
   // Trivia sets (js/trivia.js), each shown in a commands tab above its commands and its own README.
   const TRIVIA = [{
@@ -257,6 +276,25 @@
     closeBtn.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`;
     closeBtn.addEventListener("click", (e) => { e.stopPropagation(); closeCircle(); });
     zone.append(closeBtn);
+    // A person in a circle on the circle's line at its lower left, which opens the Gesture motion view in the circle's
+    // center and closes it (toggleMotion). Not where the browser has no camera access, as on an http site.
+    motionBtn = el("button", { type: "button", class: "talk-circle-voice talk-circle-more talk-circle-person" });
+    motionBtn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="7.5" r="3.7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4.8 20c.5-4.2 3.3-6.5 7.2-6.5s6.7 2.3 7.2 6.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
+    motionBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleMotion(); });
+    motionBtn.hidden = !navigator.mediaDevices?.getUserMedia;
+    // Its panels' menu, in a circle on the line at the lower right, while the view is open.
+    motionMenuBtn = el("button", { type: "button", class: "talk-circle-voice talk-circle-more talk-circle-panels", title: "Gesture panels",
+      "aria-label": "Gesture panels", "aria-haspopup": "menu", "aria-expanded": "false" });
+    motionMenuBtn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 7.5h14M5 12h14M5 16.5h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
+    motionMenuBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleMotionMenu(); });
+    labelMotion();
+    zone.append(motionBtn, motionMenuBtn);
+    document.addEventListener("pointerdown", (e) => { if (motionMenu && !motionMenu.contains(e.target) && !motionMenuBtn.contains(e.target)) toggleMotionMenu(false); });
+    document.addEventListener("motion-panels:change", (e) => {
+      area?.classList.toggle("talk-circle-follow", !!e.detail?.resizing); // Keeps up with a panel's edge as it's dragged
+      place();
+    });
+    document.addEventListener("motion-panels:page", (e) => stepQuestion(e.detail.step));
     dock =el("button", { type: "button", class: "talk-circle-dock", "aria-label": "Talk circle", title: "Tap to bring back the talk circle, or swipe to move it" });
     dock.innerHTML = `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.5L3 21l2-5.4A8.5 8.5 0 1 1 21 11.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 10.5v2M12 9v5M15 10.5v2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
     dock.hidden = true;
@@ -289,11 +327,16 @@
     else commands().then((set) => { if (!set.isOpen()) window.miniNavClosed?.(set.el); }).catch(() => {});
     loadTrivia().catch((e) => console.warn("[talk-circle] trivia", e));
     if (!area.isConnected) (opts.parent || document.body).append(area);
+    document.addEventListener("hashChangeEvent", openFromHash); // localsite.js
+    window.addEventListener("hashchange", openFromHash);
+    motionWanted = motionInHash();
     // Starting as the talk icon (data-talk-icon), whatever this browser last chose; a move from it is kept as usual.
     const startIcon = area.dataset.talkIcon ?? fullscreenOf()?.dataset.talkIcon;
     if (startIcon != null && movable()) pos = lastCorner = CORNERS.includes(startIcon) ? startIcon : "lower-right";
     // Starting large, whatever this browser last chose (data-talk-open, as project/goals/world/energy/ does)
     else if ((area.dataset.talkOpen ?? fullscreenOf()?.dataset.talkOpen) != null && movable()) pos = "center";
+    // Large as well for the gesture view in the hash, which closes with the circle
+    if (motionWanted && movable() && docked()) pos = "center";
     // The voice widget's events don't bubble up from its target (#fullscreen), so they're heard capturing.
     document.addEventListener("voice-chat:state", (e) => {
       const st = e.detail?.state;
@@ -447,6 +490,200 @@
     infoBtn.setAttribute("aria-expanded", String(commandsShown()));
     liftTools();
   }
+  // The Gesture motion view in the center of the circle, behind its words, opened and closed by the person icon.
+  // Removing the iframe turns its camera off.
+  function labelMotion() {
+    motionBtn.title = motionView ? "Turn off the gesture video" : "See yourself in motion, using your camera";
+    motionBtn.setAttribute("aria-label", "Gesture video");
+    motionBtn.setAttribute("aria-pressed", String(!!motionView));
+    motionMenuBtn.hidden = !motionView || !window.MotionPanels;
+  }
+  function toggleMotion(on = !motionView) {
+    if (!zone || on === !!motionView) return;
+    if (on) {
+      motionWanted = false;
+      const view = motionView = el("iframe", { class: "talk-circle-motion", src: MOTION, title: "Gesture video", allow: "camera; fullscreen", tabindex: "-1" });
+      // The panels first, so the view finds them here and its gestures apply to this page. Without them, only the view shows.
+      let linked = null;
+      loadMotionPanels().then((panels) => {
+        if (motionView !== view) return;
+        panels.surround(true, { top: motionTop, bottom: motionBottom });
+        linked = panels.readHash();
+        if (linked) panels.applyHash(linked);
+        panels.linkHash(motionHash);
+        labelMotion();
+      }).catch((e) => console.warn("[talk-circle] gesture panels", e)).then(() => {
+        if (motionView !== view) return;
+        zone.prepend(view);
+        if (linked) motionHash.apply(linked);
+      });
+    } else {
+      window.MotionPanels?.unlinkHash();
+      toggleMotionMenu(false);
+      const out = transended;
+      transended = false;
+      motionView.remove();
+      motionView = null;
+      area.classList.remove("talk-circle-transended");
+      window.MotionPanels?.surround(false);
+      if (out) place(); // Back from the lower right
+    }
+    zone.classList.toggle("talk-circle-in-motion", on);
+    labelMotion();
+  }
+  // Out of the circle to fill the window, over the page and below its header, the panels and the circle, or back in it.
+  // The frame moves without reloading, so its camera stays on, except in browsers without moveBefore, where it restarts.
+  function transend(on = !transended) {
+    if (!motionView || on === transended) return;
+    transended = on;
+    const home = on ? document.body : zone, before = on ? null : zone.firstChild;
+    try { home.moveBefore(motionView, before); } catch { home.insertBefore(motionView, before); }
+    motionView.classList.toggle("talk-circle-transend", on);
+    area.classList.toggle("talk-circle-transended", on);
+    zone.classList.toggle("talk-circle-in-motion", !on);
+    place();
+    window.MotionPanels?.hashChanged();
+  }
+  // What the circle adds to the view's choices in the hash, which the panels keep up to date while it's open
+  const motionHash = {
+    extra() {
+      const panels = window.MotionPanels.list().map((p) => p.name).filter((name) => window.MotionPanels.isOpen(name));
+      return { view: transended ? "full" : "circle", ...(panels.length && { panels: panels.join(",") }) };
+    },
+    apply(values) {
+      const names = (values.panels || "").split(",");
+      for (const { name } of window.MotionPanels.list()) window.MotionPanels[names.includes(name) ? "open" : "close"](name);
+      transend(values.view === "full");
+    },
+    cleared: () => toggleMotion(false),
+  };
+  const motionInHash = () => /(^#|&)motion\.[^=&]+=[^&]/.test(location.hash) && !motionBtn.hidden;
+  let motionWanted = false; // Opens as the circle next shows (place)
+  function openFromHash() {
+    if (motionView || !motionInHash()) return;
+    motionWanted = true;
+    if (docked()) moveTo(fullPos); else place();
+  }
+  let motionLoading = null;
+  function loadMotionPanels() {
+    return motionLoading ||= new Promise((resolve, reject) => {
+      if (window.MotionPanels) return resolve(window.MotionPanels);
+      const script = document.createElement("script");
+      script.src = new URL("panels.js", MOTION).href;
+      script.onload = () => resolve(window.MotionPanels);
+      script.onerror = () => { motionLoading = null; script.remove(); reject(new Error(`Couldn't load ${script.src}`)); };
+      document.head.append(script);
+    });
+  }
+  // The bottom of the page's header, while it's in view
+  function motionTop() {
+    const css = getComputedStyle(document.documentElement);
+    return parseFloat(css.getPropertyValue("--headerbar-offset")) || 0;
+  }
+  // The voice controls along the window's bottom
+  const motionBottom = () => (document.querySelector(".voice-chat-ui") ? 50 : 0);
+  // The menu of its panels, over the circle's lower right. A choice opens or closes that panel. Below them are the view's
+  // own controls, which its frame hides (motionControls).
+  function toggleMotionMenu(on = !motionMenu) {
+    if (on === !!motionMenu) return;
+    motionMenuBtn.setAttribute("aria-expanded", String(on));
+    if (!on) {
+      const focused = motionMenu.contains(document.activeElement);
+      motionMenu.remove();
+      motionMenu = null;
+      if (focused) motionMenuBtn.focus();
+      return;
+    }
+    motionMenu = el("div", { class: "talk-circle-menu", role: "menu", "aria-label": "Gesture panels" });
+    motionMenu.addEventListener("keydown", (e) => {
+      const items = [...motionMenu.querySelectorAll("button:not(:disabled)")], step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (step) { e.preventDefault(); items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus(); }
+      else if (e.key === "Escape" && motionMenu.dataset.sub) fillMotionMenu();
+      else if (e.key === "Escape" || e.key === "Tab") toggleMotionMenu(false);
+    });
+    slot.append(motionMenu);
+    fillMotionMenu();
+  }
+  function motionItem(text, attrs, pick) {
+    const b = el("button", { type: "button", role: "menuitem", ...attrs, text });
+    b.addEventListener("click", pick);
+    return b;
+  }
+  // The menu's list: the panels and the view's controls, or with sub, the items of one of the view's drop-downs, by its id.
+  // focusAt: the item to focus, by its place in the list.
+  function fillMotionMenu(sub = "", focusAt = -1) {
+    const controls = motionControls();
+    if (sub && !controls) sub = "";
+    let items;
+    if (sub) {
+      items = [motionItem("Back", { class: "talk-circle-menu-back" }, () => { fillMotionMenu(); motionMenu.querySelector(`[data-opens="${sub}"]`)?.focus(); })];
+      for (const o of controls.$(sub).children) {
+        if (o.tagName === "HR") items.push(el("hr"));
+        else if (o.classList.contains("menu-title")) items.push(el("p", { class: "talk-circle-menu-title", text: o.textContent }));
+        else if (o.matches("[role^=menuitem]")) {
+          const radio = o.getAttribute("role") === "menuitemradio";
+          const b = motionItem(o.querySelector("span:last-child")?.firstChild?.textContent.trim() || o.textContent.trim(),
+            { role: o.getAttribute("role"), "aria-checked": o.getAttribute("aria-checked") || "false" }, () => {
+              o.click();
+              if (radio) toggleMotionMenu(false);
+              else fillMotionMenu(sub, items.indexOf(b));
+            });
+          items.push(b);
+        }
+      }
+    } else {
+      const panels = window.MotionPanels;
+      items = panels.list().map(({ name, title }) => motionItem(title, { role: "menuitemcheckbox", "aria-checked": String(panels.isOpen(name)) }, () => {
+        toggleMotionMenu(false);
+        if (!panels.isOpen(name)) hideCommands(); // In the same place, over the left
+        panels.toggle(name);
+      }));
+      const out = motionItem(transended ? "In circle" : "Transend",
+        { title: transended ? "Return the character to the circle" : "Take the character out of the circle, to fill the window" },
+        () => { toggleMotionMenu(false); transend(); });
+      if (!controls) items.push(el("hr"), out);
+      else {
+        const { $ } = controls, pause = $("pause2"), full = $("fsBtn");
+        const press = (btn) => () => { toggleMotionMenu(false); btn.click(); };
+        items.push(el("hr"),
+          motionItem($("linesBtn").textContent.trim(), { "aria-haspopup": "menu", "data-opens": "linesMenu" }, () => fillMotionMenu("linesMenu")),
+          motionItem($("videoBtn").textContent.trim(), { "aria-haspopup": "menu", "data-opens": "videoMenu" }, () => fillMotionMenu("videoMenu")),
+          motionItem(pause.textContent.trim(), pause.disabled ? { disabled: "" } : {}, press(pause)),
+          out,
+          motionItem("Full screen", { title: full.getAttribute("aria-label") }, press(full)));
+      }
+    }
+    if (sub) motionMenu.dataset.sub = sub; else delete motionMenu.dataset.sub;
+    motionMenu.setAttribute("aria-label", sub ? controls.$(sub).getAttribute("aria-label") : "Gesture panels");
+    motionMenu.replaceChildren(...items);
+    // It opens upward from the circle's lower right, so it stops below the header and scrolls past that.
+    motionMenu.style.maxHeight = "";
+    motionMenu.style.maxHeight = `${Math.max(160, motionMenu.getBoundingClientRect().bottom - motionTop() - 8)}px`;
+    const buttons = items.filter((b) => b.tagName === "BUTTON" && !b.disabled);
+    const focus = items[focusAt]?.tagName === "BUTTON" ? items[focusAt] : (sub && buttons.find((b) => b.getAttribute("aria-checked") === "true")) || buttons[0];
+    focus?.focus({ preventScroll: true });
+    if (focus && focus !== buttons[0]) focus.scrollIntoView({ block: "nearest" });
+  }
+  // The view's two drop-downs, Pause (which turns its camera off) and full screen (project/motion/index.html, under its
+  // circle), which its frame doesn't show. Null until it has loaded, or where it's on another site.
+  function motionControls() {
+    let doc = null;
+    try { doc = motionView?.contentDocument; } catch {}
+    const $ = (id) => doc?.getElementById(id);
+    return $("linesMenu") && $("videoMenu") && $("pause2") && $("fsBtn") ? { $ } : null;
+  }
+  // The space the open panels leave, for the circle (place), or null with none open. While the character fills the window
+  // (transend), only the lower right of that space, TRANSEND_BOX across.
+  const TRANSEND_BOX = 200;
+  function motionBox() {
+    let b = motionView && window.MotionPanels?.clearBox();
+    if (transended) {
+      const top = motionTop(), s = b || { left: 0, top, width: window.innerWidth, height: window.innerHeight - top - motionBottom() };
+      const size = Math.min(TRANSEND_BOX, s.width, s.height);
+      b = { left: s.left + s.width - size, top: s.top + s.height - size, width: size, height: size };
+    }
+    return b ? { ...b, min: MOTION_MIN } : null;
+  }
   // The center icon's bottom is TOOLS_EDGE above the circle's bottom edge. Agents and the ⓘ at its sides rise with the
   // circle's curve (--talk-tools-lift, talk-circle.css), so their round edges are as far from it, which is more on a
   // smaller circle. The sizes and gap match talk-circle.css .talk-circle-tools.
@@ -458,6 +695,7 @@
     const x = TOOLS_CENTER / 2 + TOOLS_GAP + TOOLS_SIDE / 2; // A side icon's center from the circle's middle
     const lift = c > x ? c - Math.sqrt(c * c - x * x) : 0;
     area.style.setProperty("--talk-tools-lift", `${Math.round(lift * 10) / 10}px`);
+    area.style.setProperty("--talk-person-angle", r < 135 ? "28deg" : "45deg"); // Clear of Agents
   }
   function voiceButton(v) {
     const b = el("button", { type: "button", class: `talk-circle-voice${v.failed ? " failed" : ""}`, "aria-pressed": String(!!v.on),
@@ -675,6 +913,7 @@
   }
   async function showCommands(tab) {
     const set = await commands();
+    if (motionView) window.MotionPanels?.close();
     window.FootprintStage?.hideTables(); // In the same place, over the left of #fullscreen
     set.open(tab);
     syncInfo();
@@ -683,6 +922,7 @@
   // The ⓘ: info=voices in the hash (localsite.js goHash), which opens the Voices tab.
   async function showVoicesTab() {
     const set = await commands();
+    if (motionView) window.MotionPanels?.close();
     window.FootprintStage?.hideTables();
     if (typeof window.goHash === "function") window.goHash({ info: "voices" });
     if (!commandsShown() || set.selected !== "voices") set.open("voices");
@@ -852,8 +1092,13 @@
     const focus = document.activeElement;
     if (focus && focus !== document.body && focus !== document.documentElement && !area.contains(focus)) return;
     e.preventDefault();
-    if (music) { window.Trivia?.step(e.key === "ArrowRight" ? 1 : -1); return; }
-    at = (at + (e.key === "ArrowRight" ? 1 : -1) + questions.length) % questions.length;
+    stepQuestion(e.key === "ArrowRight" ? 1 : -1);
+  }
+  // Forward (1) or back (-1) a question, or a song while music plays
+  function stepQuestion(step) {
+    if (!area || area.hidden || (!music && questions.length < 2)) return;
+    if (music) { window.Trivia?.step(step); return; }
+    at = (at + step + questions.length) % questions.length;
     showText(questions[at], true); // At once, without the fade
     // A fresh TALK_MS before the next change on its own.
     if (timer) { clearInterval(timer); timer = null; }
@@ -1086,12 +1331,13 @@
     const corner = docked();
     syncFloat();
     const tabsSide = (pageTabsOpen() || (floating && !!window.PageTabs)) && !corner;
-    const pageBox = !corner && (narrowFloat() ? belowFloat() : !tabsSide && opts.side?.()) || null;
+    const pageBox = !corner && (narrowFloat() ? belowFloat() : !tabsSide && (motionBox() || opts.side?.())) || null;
     const side = tabsSide || !!pageBox;
     beanRight = !!panel && !corner && !side && movable();
     const lift = !!panel && !beanRight;
     area.classList.toggle("talk-circle-bean", lift);
     area.classList.toggle("talk-circle-side", side);
+    area.classList.toggle("talk-circle-tight", !!motionView && side && pageBox?.height < 560); // No room for the page's title
     area.classList.toggle("talk-circle-movable", movable());
     closeBtn.hidden = !movable(); // Only where it has a talk icon to close into
     syncInfo();
@@ -1107,7 +1353,8 @@
       moveZone();
     }
     area.hidden = !on;
-    if (!on) setSmall(false);
+    if (!on) { setSmall(false); toggleMotion(false); } // The camera goes off with the circle
+    else if (motionWanted) toggleMotion(true);
     liftTools(); // For the circle's size now
     syncTimer();
   }

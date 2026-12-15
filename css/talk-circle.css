@@ -43,6 +43,7 @@
    clear spot (setSmall: --talk-dx and --talk-dy move it from its place), with the next question in smaller words, up
    to five lines. */
 .talk-circle { transition: width 0.9s ease, height 0.9s ease, transform 1.2s ease; }
+.talk-circle-follow, .talk-circle-follow .talk-circle { transition: none; } /* While a gesture panel is resized */
 .talk-circle.talk-circle-small {
   width: calc(var(--talk-d, 400px) * 0.6); height: calc(var(--talk-d, 400px) * 0.6); padding: calc(var(--talk-d, 400px) * 0.07);
   transform: translate(var(--talk-dx, 0px), var(--talk-dy, 0px));
@@ -176,6 +177,68 @@ html.talk-circle-talking .talk-circle-hide { opacity: 0; visibility: hidden; }
 }
 .talk-circle > .talk-circle-close:hover { background: rgba(40, 46, 60, 0.92); }
 .talk-circle > .talk-circle-close[hidden], .talk-circle-small > .talk-circle-close, .talk-circle-compact .talk-circle-close { display: none; }
+/* The person that opens the Gesture motion view (talk-circle.js toggleMotion): centered on the circle's line at its lower
+   left, 45° down from its center, as the × is at the upper right, or less on a circle so small that it would touch
+   Agents (talk-circle.js liftTools: --talk-person-angle). While the circle is small it shows only to turn the
+   view off. The button for the view's panels (toggleMotionMenu) mirrors it at the lower right while the view is open. */
+.talk-circle > :is(.talk-circle-person, .talk-circle-panels) {
+  position: absolute; translate: -50% -50%; z-index: 1;
+  left: calc(50% - 50% * cos(var(--talk-person-angle, 45deg))); top: calc(50% + 50% * sin(var(--talk-person-angle, 45deg)));
+  background: rgba(10, 12, 20, 0.78); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+}
+.talk-circle > .talk-circle-panels { left: calc(50% + 50% * cos(var(--talk-person-angle, 45deg))); }
+.talk-circle > :is(.talk-circle-person, .talk-circle-panels):hover { background: rgba(40, 46, 60, 0.92); }
+.talk-circle > :is(.talk-circle-person, .talk-circle-panels)[hidden], .talk-circle-small > .talk-circle-panels,
+:is(.talk-circle-small, .talk-circle-compact .talk-circle) > .talk-circle-person[aria-pressed="false"] { display: none; }
+/* The panels' menu, opening up from its button. Checked while the panel is open. */
+.talk-circle-menu {
+  position: absolute; z-index: 3; right: 0; bottom: calc(14.645% + 24px); min-width: 190px; padding: 6px; border-radius: 16px; pointer-events: auto;
+  border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(16, 20, 32, 0.96); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+.talk-circle-menu button {
+  display: flex; align-items: center; gap: 10px; width: 100%; margin: 0; padding: 9px 12px; border: 0; border-radius: 10px;
+  background: none; color: #fff; font: inherit; font-size: 16px; line-height: 1.3; text-align: left; white-space: nowrap; cursor: pointer;
+}
+.talk-circle-menu button::before { content: ""; flex: none; box-sizing: border-box; width: 12px; height: 7px; margin-top: -4px; rotate: -45deg; }
+.talk-circle-menu button[aria-checked="true"]::before { border: solid rgba(150, 215, 255, 1); border-width: 0 0 2px 2px; }
+.talk-circle-menu button:hover, .talk-circle-menu button:focus-visible { outline: none; background: rgba(255, 255, 255, 0.16); }
+/* The view's controls below the panels (talk-circle.js fillMotionMenu): its two drop-downs open their items in place of
+   the list, with Back at the top, and its menu's section titles. Its max-height is set as it opens. */
+.talk-circle-menu { overflow-y: auto; overscroll-behavior: contain; }
+.talk-circle-menu hr { margin: 6px 8px; border: 0; border-top: 1px solid rgba(255, 255, 255, 0.2); }
+.talk-circle-menu-title { margin: 8px 12px 2px 34px; color: rgba(255, 255, 255, 0.65); font-size: 13px; }
+.talk-circle-menu button[aria-haspopup]::after {
+  content: ""; flex: none; width: 7px; height: 7px; margin-left: auto; border: solid currentColor; border-width: 2px 2px 0 0; rotate: 45deg;
+}
+.talk-circle-menu .talk-circle-menu-back::before { width: 8px; height: 8px; margin: 0 2px 0 4px; border: solid currentColor; border-width: 0 0 2px 2px; rotate: 45deg; }
+.talk-circle-menu button:disabled { opacity: 0.5; cursor: default; }
+.talk-circle-menu button:disabled:hover { background: none; }
+/* Where the panels leave little height, the circle takes it all */
+.talk-circle-tight > .talk-circle-hide { display: none; }
+/* The view fills the circle behind its words and lets taps through to it. Its light color scheme matches the framed
+   page's, or the browser would put an opaque background behind it. min-height: 0 undoes the site's iframe height
+   (localsite/css/base.css). The question sits below the face, above the tools. */
+.talk-circle-motion {
+  position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; min-height: 0; border: 0; border-radius: 50%;
+  pointer-events: none; background: transparent; color-scheme: light;
+}
+/* Full screen from the panels' menu (fillMotionMenu): the frame fills the screen, and its exit button takes clicks */
+.talk-circle-motion:fullscreen { border-radius: 0; pointer-events: auto; }
+/* Out of the circle (Transend in the panels' menu, talk-circle.js transend): over the page, below the circle (102), the
+   panels and the header. Clicks go through it to the page. */
+.talk-circle-motion.talk-circle-transend { position: fixed; z-index: 100; width: 100vw; height: 100vh; height: 100dvh; border-radius: 0; }
+.talk-circle-transended > :is(.talk-circle-voices, .talk-circle-hide) { display: none; }
+.talk-circle.talk-circle-in-motion { justify-content: flex-end; gap: 0.2em; padding-bottom: max(66px, calc(var(--talk-d, 400px) * 0.17)); }
+.talk-circle.talk-circle-in-motion[data-music] { padding-bottom: calc(var(--talk-d, 400px) * 0.22); }
+.talk-circle.talk-circle-in-motion.talk-circle-small { padding-bottom: calc(var(--talk-d, 400px) * 0.088 + 20px); } /* Above the person */
+.talk-circle-in-motion .talk-circle-question {
+  font-size: clamp(15px, calc(var(--talk-d, 400px) * 0.045), 20px); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9), 0 0 14px rgba(0, 0, 0, 0.8);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden;
+}
+/* Beside its panels on a short window, the circle is all view, without the tools or the question over it */
+.talk-circle-compact .talk-circle-in-motion .talk-circle-question { display: none; }
+.talk-circle-in-motion .talk-circle-hint { font-size: 15px; }
+.talk-circle-in-motion[data-state="idle"]:not([data-music]) .talk-circle-hint, .talk-circle-in-motion .talk-circle-links { display: none; }
 .talk-circle-voice.talk-circle-agents[aria-expanded="true"] { border-color: rgba(150, 215, 255, 0.95); box-shadow: inset 0 0 0 1px rgba(150, 215, 255, 0.95), 0 0 10px rgba(90, 170, 255, 0.45); }
 .talk-circle-swipe {
   grid-column: 2; display: grid; grid-template-columns: 1fr 1fr; box-sizing: border-box; overflow: hidden;
