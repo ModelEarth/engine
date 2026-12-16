@@ -26,6 +26,8 @@
  *                      (captions, the typing box, settings or the opened play pill), so the page can make room for it.
  *                      An element a page appends to them with slot="above" shows just over the row (the fly-through's
  *                      controls, project/goals/world/flythru.js). It doesn't count for data-open.
+ *                      data-conversation is on them too while the Conversation box, its ⋯ menu or a past conversation
+ *                      shows (flythru.js hides its controls then, in this page or in a frame within it).
  *   data-idle-timeout  seconds of silence before a conversation ends on its own (default 120)
  *   data-agent-name    the agent's name as shown, or a comma-separated list ("Little Bird, Sparrow") whose first is shown
  *                      ("Say “Ok Little Bird”") and any of which starts a conversation (default Claude). localsite.js
@@ -1034,6 +1036,13 @@
                background: rgba(10, 12, 20, .42); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
                border: 1px solid rgba(255,255,255,.12); transition: opacity .6s ease; max-height: 30vh; overflow: auto; }
         .cap:empty { display: none; }
+        /* A notice with a close X in its upper right (note's close), such as "Microphone access was blocked" */
+        .notice.closable { position: relative; padding-right: 38px; }
+        .notice .note-x { position: absolute; top: 7px; right: 7px; display: flex; align-items: center; justify-content: center; width: 26px; height: 26px;
+                          padding: 0; border: 0; border-radius: 50%; color: inherit; background: none; backdrop-filter: none; -webkit-backdrop-filter: none; opacity: .75; cursor: pointer; }
+        .notice .note-x:hover { opacity: 1; background: rgba(255,255,255,.14); }
+        .notice .note-x:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+        .notice .note-x svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
         .user { font-style: italic; opacity: .85; font-size: 14px; }
         /* The reply, with a small light bulb in its upper right that shows its extras in a box above it. */
         .claude { position: relative; }
@@ -1098,7 +1107,11 @@
                        background: none; backdrop-filter: none; -webkit-backdrop-filter: none; line-height: 1.3; }
         .menu button:hover:not(:disabled) { background: rgba(255,255,255,.12); }
         .menu button:disabled { opacity: .45; cursor: default; }
-        .menu button.all { margin-bottom: 3px; border-bottom: 1px solid rgba(255,255,255,.12); border-radius: 8px 8px 0 0; }
+        /* Show All, with an X on its right that closes the menu */
+        .menu .top { display: flex; align-items: center; gap: 2px; margin-bottom: 3px; border-bottom: 1px solid rgba(255,255,255,.12); }
+        .menu .top button.all { flex: 1; border-radius: 8px 8px 0 0; }
+        .menu .top button.x { flex: none; width: 30px; height: 30px; padding: 0; align-items: center; justify-content: center; border-radius: 50%; }
+        .menu .top button.x svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
         .menu small { font-size: 12px; opacity: .6; }
         /* A past conversation (or all of them), chosen from the menu. */
         .past { max-height: 45vh; font-size: 15px; }
@@ -1465,9 +1478,14 @@
     const ctl = $('.ctl');
     let ctlOpen = false;
     const showing = (c) => !!c.textContent && c.style.opacity !== '0' && c.getClientRects().length > 0; // not hidden by a Text Output choice
-    const syncOpen = () => el.toggleAttribute('data-open', ctlOpen || panel.classList.contains('on') || form.classList.contains('on') || passForm.classList.contains('on')
-      || [userCap, claudeCap, importantCap, noticeCap, pastCap].some(showing));
-    new MutationObserver(syncOpen).observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'style'] });
+    // data-conversation while the Conversation box, its ⋯ menu or a past conversation shows (see the header)
+    const convMenu = $('.menu'), shown = (c) => !c.hidden && c.getClientRects().length > 0;
+    const syncOpen = () => {
+      el.toggleAttribute('data-open', ctlOpen || panel.classList.contains('on') || form.classList.contains('on') || passForm.classList.contains('on')
+        || [userCap, claudeCap, importantCap, noticeCap, pastCap].some(showing));
+      el.toggleAttribute('data-conversation', [importantCap, pastCap, convMenu].some(shown));
+    };
+    new MutationObserver(syncOpen).observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
     {
       let hover = false, focus = false;
       const inside = (n) => !!n && (ctl.contains(n) || (play && play.contains(n))); // The page's play button is slotted, so it's in the page's DOM
@@ -1614,7 +1632,7 @@
       menu.hidden = !items;
       dots.setAttribute('aria-expanded', String(!!items));
       if (items) menu.scrollTop = 0;
-      if (items && focus) { const first = items.find((b) => !b.disabled); if (first) first.focus(); }
+      if (items && focus) { const first = menu.querySelector('button:not(:disabled)'); if (first) first.focus(); }
     };
     // list: the conversations to show, oldest first; null closes the view.
     const showPast = (list) => {
@@ -1654,10 +1672,18 @@
       const m = (c.turns || []).map((t) => t.x && t.x.mood).filter((x) => x && typeof x === 'object').pop();
       if (m) actions.mood(m);
     };
+    // Show All in a row with an X, which closes the menu
+    const top = (all) => {
+      const row = make('div', 'top'), x = item('', () => { showMenu(null); dots.focus(); });
+      x.className = 'x'; x.title = 'Close'; x.setAttribute('aria-label', 'Close');
+      x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+      row.append(all, x);
+      return row;
+    };
     const choose = (e) => {
       const log = actions.log();
       showMenu(log.length
-        ? [Object.assign(item('Show All', () => showPast(log.slice().reverse())), { className: 'all' }),
+        ? [top(Object.assign(item('Show All', () => showPast(log.slice().reverse())), { className: 'all' })),
           ...log.map((c) => item(c.title || 'Conversation', () => { showPast([c]); lastMood(c); }, when(c.at)))]
         : [item('No past conversations yet')], !e.detail);
     };
@@ -1705,10 +1731,19 @@
       /** The finished reply's extras (replyExtras), for the light bulb. */
       extras(x) { extras = x && (x.thinking || x.tags.length || x.mood || x.calls.length || x.tools.length || x.words.length) ? x : null; bulb.hidden = asideShown || !extras; },
       important(t) { importantText.textContent = t; importantCap.hidden = !t && !importantCap.classList.contains('pinned'); if (!t) showMenu(null); },
-      /** Status and errors, in a box of their own so a reply streaming into the captions can't overwrite them. */
-      note(t, ms = 6000) {
+      /** Status and errors, in a box of their own so a reply streaming into the captions can't overwrite them. close: a close X in
+       *  its upper right, for one that stays a while (the microphone blocked). */
+      note(t, ms = 6000, close = false) {
         noticeCap.textContent = t; noticeCap.style.opacity = 1; clearTimeout(noteTimer);
-        noteTimer = setTimeout(() => { noticeCap.style.opacity = 0; noteTimer = setTimeout(() => { noticeCap.textContent = ''; }, 600); }, ms);
+        const gone = () => { noticeCap.style.opacity = 0; noteTimer = setTimeout(() => { noticeCap.textContent = ''; noticeCap.classList.remove('closable'); }, 600); };
+        noticeCap.classList.toggle('closable', !!(close && t));
+        if (close && t) {
+          const x = make('button', 'note-x'); x.type = 'button'; x.title = 'Close'; x.setAttribute('aria-label', 'Close');
+          x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+          x.addEventListener('click', () => { clearTimeout(noteTimer); gone(); });
+          noticeCap.appendChild(x);
+        }
+        noteTimer = setTimeout(gone, ms);
       },
       fade(ms = 8000) { clearTimeout(fadeTimer); fadeTimer = setTimeout(() => { showReply(false); userCap.textContent = ''; }, ms); },
       showInput(focus) { form.classList.add('on'); fitPanel(); if (focus) input.focus(); },
@@ -2899,7 +2934,7 @@
           if (missed && canHandOverSilence && ++srMisses >= 2 && handOver()) return;
         }
         if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-          wantListening = false; setMode('error'); ui.note('Microphone access was blocked. Allow it in the address bar, then tap the button. You can also type.', 12000); ui.showInput();
+          wantListening = false; setMode('error'); ui.note('Microphone access was blocked. Allow it in the address bar, then tap the button. You can also type.', 12000, true); ui.showInput();
         } else if (e.error === 'audio-capture') {
           wantListening = false; setMode('error'); ui.note('No microphone was found. Connect one, then tap the button. You can also type.', 12000); ui.showInput();
         } else if (e.error === 'network') {
@@ -3058,7 +3093,7 @@
       const ok = await bridgeRec.start();
       if (ok !== true) {
         viaBridgeStt = false;
-        if (ok === 'denied') { setMode('error'); ui.note('Microphone access was blocked. Allow it in the address bar, then tap the button. You can also type.', 12000); ui.showInput(); }
+        if (ok === 'denied') { setMode('error'); ui.note('Microphone access was blocked. Allow it in the address bar, then tap the button. You can also type.', 12000, true); ui.showInput(); }
         else { ui.note(`The microphone couldn’t be recorded here. You can type to ${shownName()} instead.`, 10000); ui.showInput(); }
         showListening(); showState(); emit('stt', { via: 'none' });
         return false;
@@ -4041,7 +4076,7 @@
       return;
     }
     const mic = cfg.micLevel ? await startMicLevel() : true;
-    if (mic === 'denied') { setMode('error'); ui.note('Microphone access was blocked. Allow it in the address bar, then tap the button. You can also type.', 12000); ui.showInput(); return; }
+    if (mic === 'denied') { setMode('error'); ui.note('Microphone access was blocked. Allow it in the address bar, then tap the button. You can also type.', 12000, true); ui.showInput(); return; }
     claimVoice();
     setMode('wake');
     if (wantBridgeStt() || !SR) listenVia(true); else startRecognition();
