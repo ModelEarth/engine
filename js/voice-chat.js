@@ -88,7 +88,8 @@
  * the ⋯ menu have their own light bulbs. Choosing a conversation brings back the mood of its last reply (the colors
  * and motion), and a reply's light bulb brings back that reply's mood.
  * API: window.VoiceChat.{start, stop, say, ask, consult, focusInput, hideText, end, interrupt, setMood, clearWords, pauseAudio, pauseMotion, openKeys, on}
- * Events (voice-chat:<type> on the widget's host, or VoiceChat.on(type)): state, start, reply, mood, end, elsewhere
+ * Events (voice-chat:<type> on the widget's host, or VoiceChat.on(type)): state, start, reply, mood, end, closed (the
+ * Conversation box's X closed all of the conversation), elsewhere
  * (another tab turned voice on, so it's off here), and pause
  * ({ audio, motion, listening }: which are paused, after the pause button or a change to listening's pause).
  */
@@ -901,7 +902,7 @@
       picks.forEach((p, i) => {
         if (i) { const sep = document.createElement('span'); sep.className = 'sep'; sep.textContent = '·'; el.appendChild(sep); }
         const s = document.createElement('span'); s.textContent = p; el.appendChild(s);
-        if (pick) { s.className = 'pick'; s.addEventListener('click', () => pick(p)); }
+        if (pick) { s.className = 'pick'; s.addEventListener('click', () => pick(p, s)); }
       });
       Object.assign(el.style, { left: '0', top: '0', visibility: 'hidden' });
       field.appendChild(el);
@@ -1019,7 +1020,7 @@
 
   // ------------------------------------------------------------------ UI (shadow DOM so page CSS never collides)
   function UI(host, actions) {
-    if (cfg.ui === 'none') return { setState() {}, user() {}, claude() {}, setStop() {}, extras() {}, important() {}, note() {}, fade() {}, showInput() {}, askPassphrase() {}, setVoices() {}, setVoiceMode() {}, setVoiceInfo() {}, setVoiceGroups() {}, setSpeakingVoice() {}, setTextOutput() {}, setListening() {}, setTabs() {}, setPaused() {}, setAgent() {}, setAccess() {}, addInput() {}, hideText() {}, rename() {}, boxes: () => [], play: null };
+    if (cfg.ui === 'none') return { setState() {}, user() {}, claude() {}, setStop() {}, extras() {}, important() {}, note() {}, fade() {}, showInput() {}, askPassphrase() {}, setVoices() {}, setVoiceMode() {}, setVoiceInfo() {}, setVoiceGroups() {}, setSpeakingVoice() {}, setTextOutput() {}, setListening() {}, setTabs() {}, setPaused() {}, setAgent() {}, setAccess() {}, addInput() {}, hideText() {}, closeAll() {}, meter() {}, rename() {}, boxes: () => [], play: null };
     let play = ds.playButton ? document.querySelector(ds.playButton) : null;
     const el = document.createElement('div');
     el.className = 'voice-chat-ui';
@@ -1036,6 +1037,15 @@
                background: rgba(10, 12, 20, .42); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
                border: 1px solid rgba(255,255,255,.12); transition: opacity .6s ease; max-height: 30vh; overflow: auto; }
         .cap:empty { display: none; }
+        /* The notice ("I'm listening."), with the mic's level to its right while what's said is turned into text: green bars
+           from low to high pitch, the height of one line of the notice. The row takes no room when both are hidden. */
+        .note-row { display: flex; align-items: stretch; justify-content: flex-end; gap: 8px; max-width: 100%; }
+        .note-row:has(> .notice:empty):has(> .meter[hidden]) { display: none; }
+        .note-row > .notice { min-width: 0; }
+        .meter { flex: none; display: flex; align-items: center; gap: 3px; min-height: calc(15px * 1.45 + 20px); padding: 10px 12px; }
+        .meter[hidden] { display: none; }
+        .meter i { display: block; width: 4px; height: 21px; border-radius: 2px; background: #3ddc84; transform: scaleY(.12); transform-origin: center;
+                   box-shadow: 0 0 6px rgba(61, 220, 132, .45); }
         /* A notice with a close X in its upper right (note's close), such as "Microphone access was blocked" */
         .notice.closable { position: relative; padding-right: 38px; }
         .notice .note-x { position: absolute; top: 7px; right: 7px; display: flex; align-items: center; justify-content: center; width: 26px; height: 26px;
@@ -1093,6 +1103,13 @@
         .important-text:empty { display: none; }
         .imp-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 3px; font-size: 11px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; }
         .imp-head span { opacity: .6; }
+        /* The ⋯ and, after it, an X in a circle that closes all of the conversation (closeConversation) */
+        .imp-head .dots { margin-left: auto; margin-right: 0; }
+        .imp-x { display: flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px; margin-right: -6px; padding: 0; border: 0;
+                 border-radius: 50%; color: inherit; background: none; backdrop-filter: none; -webkit-backdrop-filter: none; opacity: .7; cursor: pointer; }
+        .imp-x:hover { opacity: 1; background: rgba(255,255,255,.14); }
+        .imp-x:focus-visible { outline: 2px solid #fff; outline-offset: 1px; opacity: 1; }
+        .imp-x svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
         .important .dots { margin-right: -6px; width: 24px; height: 18px; padding: 0; justify-content: center; border-radius: 9px; border: 0; background: none;
                            backdrop-filter: none; -webkit-backdrop-filter: none; opacity: .7; }
         .important .dots:hover, .important .dots[aria-expanded="true"] { opacity: 1; background: rgba(255,255,255,.14); }
@@ -1270,14 +1287,14 @@
       </style>
       <div class="wrap ${cfg.ui === 'minimal' ? 'minimal' : ''}" data-s="off">
         <div class="cap important" hidden>
-          <div class="imp-head"><span>Conversation</span><button type="button" class="dots" aria-haspopup="menu" aria-expanded="false" title="Conversation options" aria-label="Conversation options"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button></div>
+          <div class="imp-head"><span>Conversation</span><button type="button" class="dots" aria-haspopup="menu" aria-expanded="false" title="Conversation options" aria-label="Conversation options"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button><button type="button" class="imp-x" title="Close the conversation" aria-label="Close the conversation"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M8.6 8.6l6.8 6.8M15.4 8.6l-6.8 6.8"/></svg></button></div>
           <span class="important-text" aria-live="polite"></span>
           <div class="menu" role="menu" hidden></div>
         </div>
         <div class="cap past" hidden></div>
         <div class="cap user" aria-live="polite"></div>
         <div class="cap claude"><button type="button" class="bulb" aria-expanded="false" title="Show the reply's extras" aria-label="Show the reply's extras" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.8 10.6c.6.5.8 1.2.8 1.9V16h6v-.5c0-.7.2-1.4.8-1.9A6 6 0 0 0 12 3z"/></svg></button><div class="extras" hidden></div><span class="claude-text" aria-live="polite"></span><div class="reading" hidden><button type="button" class="read-back" title="Back a sentence" aria-label="Back a sentence" hidden><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M8 1L1 5l7 4z"/></svg></button><button type="button" class="read-on" title="Hear the rest" aria-label="Hear the rest" hidden><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 1l7 4-7 4z"/></svg></button></div></div>
-        <div class="cap notice" role="status"></div>
+        <div class="note-row"><div class="cap notice" role="status"></div><div class="cap meter" aria-hidden="true" hidden><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
         <div class="panel" id="cv-settings" role="group" aria-label="Voice settings">
           <button type="button" class="shut" title="Close settings" aria-label="Close settings"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></button>
           <div class="voices" role="group" aria-labelledby="cv-voices">
@@ -1364,7 +1381,7 @@
       watch.observe(document.documentElement, { childList: true, subtree: true });
     }
     const $ = (s) => root.querySelector(s);
-    const wrap = $('.wrap'), label = $('.label'), userCap = $('.user'), claudeCap = $('.claude'), claudeText = $('.claude-text'), readRow = $('.claude .reading'), moreBtn = $('.claude .read-on'), backBtn = $('.claude .read-back'), importantCap = $('.important'), noticeCap = $('.notice'), pastCap = $('.past'), form = $('form'), input = $('form input');
+    const wrap = $('.wrap'), label = $('.label'), userCap = $('.user'), claudeCap = $('.claude'), claudeText = $('.claude-text'), readRow = $('.claude .reading'), moreBtn = $('.claude .read-on'), backBtn = $('.claude .read-back'), importantCap = $('.important'), noticeCap = $('.notice'), meterCap = $('.meter'), pastCap = $('.past'), form = $('form'), input = $('form input');
     // Light mode: the page's body without .dark (localsite), which the row's hovers follow (.light in the styles)
     const syncLight = () => wrap.classList.toggle('light', !document.body.classList.contains('dark'));
     syncLight();
@@ -1482,7 +1499,7 @@
     const convMenu = $('.menu'), shown = (c) => !c.hidden && c.getClientRects().length > 0;
     const syncOpen = () => {
       el.toggleAttribute('data-open', ctlOpen || panel.classList.contains('on') || form.classList.contains('on') || passForm.classList.contains('on')
-        || [userCap, claudeCap, importantCap, noticeCap, pastCap].some(showing));
+        || [userCap, claudeCap, importantCap, noticeCap, pastCap].some(showing) || !meterCap.hidden);
       el.toggleAttribute('data-conversation', [importantCap, pastCap, convMenu].some(shown));
     };
     new MutationObserver(syncOpen).observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
@@ -1506,6 +1523,8 @@
       btn.setAttribute('aria-pressed', String(paused)); btn.title = t; btn.setAttribute('aria-label', t);
     };
     let fadeTimer, noteTimer;
+    let meterAn = null, meterRaf = 0, meterBins = null; // the mic level beside the notice (meter)
+    const meterBars = [...meterCap.children], meterLevels = new Float32Array(meterBars.length);
     // A hidden reply leaves the layout once it has faded out, so the important box moves down into its place.
     // instant: hidden at once, without the fade, as when Shrink hides it.
     let replyText = '', collapseTimer;
@@ -1602,20 +1621,38 @@
       if (extras.tools.length) add('Tools used', pairs(extras.tools.map((t) => [t.name, t.target || ''])));
       if (extras.words.length) {
         const p = make('p');
-        extras.words.forEach((w, i) => { const s = make('span', 'pick', w); s.addEventListener('click', () => addInput(w)); p.append(...(i ? [' · ', s] : [s])); });
+        extras.words.forEach((w, i) => { const s = make('span', 'pick', w); s.addEventListener('click', () => addInput(w, s)); p.append(...(i ? [' · ', s] : [s])); });
         add('Summary words', p);
       }
       return parts;
     }
-    // A summary word, clicked: added to the end of the typing box, which opens with the cursor after it.
-    function addInput(t) {
+    // A summary word, clicked (from: its element): added to the end of the typing box, which opens with the cursor after it.
+    // Clicked again, while what it added is still there, one instance of it comes out instead (the last), and a third click
+    // adds it again.
+    function addInput(t, from) {
       form.classList.add('on');
-      input.value = input.value.trim() ? `${input.value.trimEnd()} ${t}` : t;
+      const at = from && from.dataset.added ? lastPhrase(input.value, t) : -1;
+      if (at >= 0) {
+        input.value = `${input.value.slice(0, at).trimEnd()} ${input.value.slice(at + t.length).trimStart()}`.trim();
+        delete from.dataset.added;
+      } else {
+        input.value = input.value.trim() ? `${input.value.trimEnd()} ${t}` : t;
+        if (from) from.dataset.added = '1';
+      }
       input.focus();
       input.setSelectionRange(input.value.length, input.value.length);
     }
+    // Where the last whole instance of phrase is in text (not inside a longer word), or -1
+    function lastPhrase(text, phrase) {
+      for (let i = text.lastIndexOf(phrase); i >= 0; i = i ? text.lastIndexOf(phrase, i - 1) : -1) {
+        const before = text[i - 1], after = text[i + phrase.length];
+        if ((!before || /[\s,.;:!?]/.test(before)) && (!after || /[\s,.;:!?]/.test(after))) return i;
+      }
+      return -1;
+    }
     bulb.addEventListener('click', () => showExtras(bulb.getAttribute('aria-expanded') !== 'true'));
     const importantText = $('.important-text'), dots = $('.dots'), menu = $('.menu');
+    $('.imp-x').addEventListener('click', () => actions.closeConversation());
     // The Conversation box's ⋯ menu. Expand shows the last reply again once its captions have faded, and Shrink hides it
     // (or a past conversation). Choose lists past conversations, newest first, under Show All.
     const when = (at) => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -1745,6 +1782,31 @@
         }
         noteTimer = setTimeout(gone, ms);
       },
+      /** The mic's level beside the notice, from an AnalyserNode on the mic (an), while what's said becomes text; null hides
+       *  it. Each bar is a band of pitch from 250 Hz to 4 kHz (spaced evenly in pitch, each its own at the mic analyser's 94 Hz steps), its loudest point there, rising at
+       *  once and falling back gently. */
+      meter(an) {
+        if (an === meterAn) return;
+        meterAn = an || null; cancelAnimationFrame(meterRaf);
+        meterCap.hidden = !meterAn;
+        if (!meterAn) return;
+        meterLevels.fill(0);
+        const tick = () => {
+          if (!meterAn) return;
+          meterRaf = requestAnimationFrame(tick);
+          if (!meterBins || meterBins.length !== meterAn.frequencyBinCount) meterBins = new Uint8Array(meterAn.frequencyBinCount);
+          meterAn.getByteFrequencyData(meterBins);
+          const hz = meterAn.context.sampleRate / meterAn.fftSize, n = meterBars.length;
+          for (let b = 0; b < n; b++) {
+            const i0 = Math.max(1, Math.floor(250 * 16 ** (b / n) / hz)), i1 = Math.max(i0 + 1, Math.ceil(250 * 16 ** ((b + 1) / n) / hz));
+            let top = 0; for (let i = i0; i < i1 && i < meterBins.length; i++) if (meterBins[i] > top) top = meterBins[i];
+            const v = clamp((top - 95) / 115, 0, 1);
+            meterLevels[b] = v > meterLevels[b] ? v : meterLevels[b] * .82 + v * .18;
+            meterBars[b].style.transform = `scaleY(${(.12 + .88 * meterLevels[b]).toFixed(3)})`;
+          }
+        };
+        tick();
+      },
       fade(ms = 8000) { clearTimeout(fadeTimer); fadeTimer = setTimeout(() => { showReply(false); userCap.textContent = ''; }, ms); },
       showInput(focus) { form.classList.add('on'); fitPanel(); if (focus) input.focus(); },
       addInput,
@@ -1753,6 +1815,13 @@
       hideText() {
         form.classList.remove('on'); showMenu(null); showPast(null); showReply(false, true); userCap.textContent = '';
         if (!importantCap.classList.contains('pinned')) importantCap.hidden = true;
+      },
+      /** All of the conversation off the screen: the Conversation box (pinned or not), its menu, a past conversation, the
+       *  captions, the typing box and the notice (closeConversation). */
+      closeAll() {
+        form.classList.remove('on'); showMenu(null); showPast(null); showReply(false, true); showExtras(false); userCap.textContent = '';
+        importantCap.classList.remove('pinned'); importantText.textContent = ''; importantCap.hidden = true;
+        clearTimeout(noteTimer); noticeCap.textContent = ''; noticeCap.classList.remove('closable');
       },
       askPassphrase() { passForm.classList.add('on'); passInput.focus(); },
       /** More Browser Voices: all the browser's English voices, by quality tier; choosing one turns it on. */
@@ -1989,6 +2058,15 @@
 
   const ui = UI(host, {
     log: readLog,
+    // The Conversation box's X: a conversation going on ends, with no goodbye, and stops speaking; anything paused goes on;
+    // and all of it leaves the screen, the large words too. "closed" then tells the page, so the fly-through's controls
+    // come back (project/goals/world/flythru.js).
+    closeConversation() {
+      if (mode === 'listening' || mode === 'thinking' || mode === 'speaking') { interrupt(); endConversation(false); }
+      if (audioPaused || motionPaused || listenPaused) hold(false);
+      wordField.clear(); ui.closeAll();
+      emit('closed');
+    },
     mood(m) { scene.applyMood(m); scene.pulse(0.35); },
     pill() {
       unlockAudio();
@@ -2060,6 +2138,9 @@
     if (on) { micHeld = true; if (rec && recRunning) try { rec.abort(); } catch (e) { /* ignore */ } }
     else if (micHeld) micTimer = setTimeout(() => { micHeld = false; if (wantListening && !recRunning && !listenPaused) try { rec.start(); } catch (e) { /* already starting */ } }, listenOpt.micBack);
   }
+  // The mic level beside "I'm listening" (ui.meter): while listening, unless listening is paused or the mic is held while
+  // Claude speaks, and only with the mic level's analyser (data-mic-level isn't "false").
+  const syncMeter = () => ui.meter(mode === 'listening' && !listenPaused && micAn ? micAn : null);
   function setMode(m) {
     if (m === 'speaking' && mode !== 'speaking' && Date.now() >= echoUntil) { echoWords = []; echoStarts = new Set(); } // a new stretch of Claude's voice
     if (mode === 'speaking' && m !== 'speaking') echoUntil = Date.now() + ECHO_TAIL;
@@ -2068,7 +2149,7 @@
     mode = m; micHold(m === 'speaking');
     if (unspoken.length || said.length) markStop(); // The back arrow and play triangle show only during a conversation
     if (m !== 'speaking') speakerNow('');
-    showState();
+    showState(); syncMeter();
     scene.setActivity(m === 'wake' ? 'idle' : m === 'off' ? 'off' : m);
     syncPlayButton();
     emit('state', { state: m });
@@ -2108,7 +2189,7 @@
       if (wantListening && !micHeld && rec && !recRunning) try { rec.start(); } catch (e) { /* already starting */ }
       if (mode === 'listening') resetIdle();
     }
-    showState();
+    showState(); syncMeter();
     ui.setPaused(audioPaused, motionPaused, listenPaused); syncPlayButton();
     emit('pause', { audio: audioPaused, motion: motionPaused, listening: listenPaused });
   }
@@ -2166,7 +2247,7 @@
   let micAn = null, soundMs = 0, soundTimer = 0;
   const SOUND_RMS = 0.02, SOUND_MS = 400;
   function watchSound(an) {
-    micAn = an;
+    micAn = an; syncMeter();
     clearInterval(soundTimer);
     const buf = new Float32Array(an.fftSize);
     soundTimer = setInterval(() => {
@@ -3947,7 +4028,7 @@
   }
   function releaseMic() {
     if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
-    clearInterval(soundTimer); micAn = null; soundMs = 0;
+    clearInterval(soundTimer); micAn = null; soundMs = 0; syncMeter();
     if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
     scene.setLevelSource(null);
   }
