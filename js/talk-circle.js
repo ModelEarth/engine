@@ -86,7 +86,7 @@
    #fullscreen names the corner, lower-right when empty (profile/trade/advantage/, by localsite.js initFullscreenTalk).
    A page whose circle should start large even where this browser last closed it has data-talk-open instead
    (project/goals/world/energy/).
-   The widget's "Enable voice" (its voice-chat:enable event) then brings the circle back, as a tap on the icon does.
+   The widget's "Enable voice input" (its voice-chat:enable event) then brings the circle back, as a tap on the icon does.
 
    Page actions (localsite.js registerPageTool, run from an action tag in Claude's reply): show_voices, hide_voices,
    show_commands, hide_commands, move_talk_circle, show_impact_map, hide_impact_map, show_impact_tables and hide_impact_tables. set_voices, which turns voices on or off, is the widget's own (voice-chat.js), and
@@ -366,7 +366,7 @@
     document.addEventListener("voice-chat:voices", (e) => { showVoices(e.detail?.choices); setAgents(e.detail?.choices); }, true);
     document.addEventListener("voice-chat:speaker", (e) => { speakerId = e.detail?.id || ""; markSpeaker(); }, true);
     document.addEventListener("voice-chat:start", endVoices, true);
-    document.addEventListener("voice-chat:enable", () => { if (docked()) moveTo(fullPos); }, true); // "Enable voice"
+    document.addEventListener("voice-chat:enable", () => { if (docked()) moveTo(fullPos); }, true); // "Enable voice input"
     document.addEventListener("voice-chat:end", () => { if (voicesAsked) { voicesAsked = false; endVoices(); } }, true);
     // The question showing when the conversation ended stays, in full, rather than the one the farewell's small circle
     // offered. A fresh TALK_MS passes before the next one.

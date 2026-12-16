@@ -1023,7 +1023,7 @@
 
   // ------------------------------------------------------------------ UI (shadow DOM so page CSS never collides)
   function UI(host, actions) {
-    if (cfg.ui === 'none') return { setState() {}, user() {}, claude() {}, setStop() {}, extras() {}, important() {}, note() {}, fade() {}, showInput() {}, askPassphrase() {}, setVoices() {}, setVoiceMode() {}, setVoiceInfo() {}, setVoiceGroups() {}, setSpeakingVoice() {}, setTextOutput() {}, setListening() {}, setTabs() {}, setPaused() {}, setAgent() {}, setAccess() {}, addInput() {}, hideText() {}, closeAll() {}, meter() {}, listening() {}, rename() {}, boxes: () => [], play: null };
+    if (cfg.ui === 'none') return { setState() {}, user() {}, claude() {}, setStop() {}, extras() {}, important() {}, note() {}, fade() {}, showInput() {}, askPassphrase() {}, setVoices() {}, setVoiceMode() {}, setVoiceInfo() {}, setVoiceGroups() {}, setSpeakingVoice() {}, setTextOutput() {}, setListening() {}, setTabs() {}, setPaused() {}, setAgent() {}, setAccess() {}, addInput() {}, hideText() {}, closeAll() {}, meter() {}, listening() {}, openSettings() {}, otherTabs() {}, rename() {}, boxes: () => [], play: null };
     let play = ds.playButton ? document.querySelector(ds.playButton) : null;
     const el = document.createElement('div');
     el.className = 'voice-chat-ui';
@@ -1077,8 +1077,15 @@
         /* The reply, with a small light bulb in its upper right that shows its extras in a box above it. */
         .claude { position: relative; }
         .claude:has(.claude-text:empty) { display: none; }
-        .claude:has(.bulb:not([hidden])) { padding-right: 30px; }
+        .claude { padding-right: 30px; } /* room for the light bulb, and the close X below it */
         .claude .bulb { position: absolute; top: 6px; right: 6px; }
+        /* The reply's close X, in a circle, below the light bulb (or in its place without one): the reply and your words go */
+        .claude .reply-x { position: absolute; top: 30px; right: 5px; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px;
+                           padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; opacity: .5; cursor: pointer; }
+        .claude:has(.bulb[hidden]) .reply-x { top: 5px; }
+        .claude .reply-x:hover { opacity: 1; background: rgba(255,255,255,.12); }
+        .claude .reply-x:focus-visible { outline: 2px solid #fff; outline-offset: 1px; opacity: 1; }
+        .claude .reply-x svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
         .bulb { width: 20px; height: 20px; padding: 0; justify-content: center; border: 0;
                 border-radius: 50%; background: none; backdrop-filter: none; -webkit-backdrop-filter: none; opacity: .5; }
         .bulb:hover { opacity: 1; background: rgba(255,255,255,.12); }
@@ -1232,8 +1239,18 @@
         .text-out.open .check small, .listen.open .check small, .tabs.open .check small { display: block; }
         .tabs .check small.notify-note:not([hidden]) { display: block; opacity: .85; } /* why Notify Me is off */
         .tabs .check small.notify-note[hidden] { display: none; }
-        .listen .check small.off-note:not([hidden]) { display: block; opacity: .85; } /* Why Hear Me While Claude Speaks is off, shown without Details */
-        .listen .check small.off-note[hidden], .listen .check small.off-why[hidden] { display: none; }
+        .tabs > small.sub { margin-top: -6px; font-size: 12px; line-height: 1.35; opacity: .7; } /* under Finding This Tab, shown without Details */
+        /* In place of Hear Me While Claude Speaks while speech goes through the bridge: why it's not there, and with Details, more */
+        .listen .bridge-note { margin: 0; font-size: 13px; line-height: 1.4; opacity: .85; }
+        .listen .bridge-note[hidden], .listen .bridge-opt[hidden] { display: none; }
+        .listen .check small.warn:not([hidden]) { display: block; margin-top: 3px; color: #f6cf7a; opacity: 1; } /* shown without Details, once it's chosen */
+        .listen .check small.warn[hidden] { display: none; }
+        /* Through the bridge, I'm Using Headphones and Filter Claude's Voice sit under Hear Me While Claude Speaks, shown once it's checked */
+        .listen .bridge-opt { margin-left: 24px; }
+        .listen .check small.choose:not([hidden]) { display: block; margin-top: 3px; color: #9cc2e8; opacity: 1; }
+        .listen .check small.choose[hidden] { display: none; }
+        .listen .bridge-note small { display: none; margin-top: 1em; font-size: 12px; line-height: 1.35; opacity: .8; }
+        .listen.open .bridge-note small:not(:empty) { display: block; }
         .listen label:not(.check) > small { display: none; margin-top: -1px; font-size: 12px; line-height: 1.35; opacity: .7; }
         .listen.open label:not(.check) > small { display: block; }
         .check:has(input:disabled) { opacity: .45; cursor: default; }
@@ -1252,7 +1269,8 @@
         .voices { container: cv-voices / inline-size; }
         .listen { container: cv-listen / inline-size; }
         @container cv-voices (max-width: 250px) { select.voice { margin-left: 0; } }
-        @container cv-listen (max-width: 250px) { .stt select { margin-left: 0; } }
+        .panel label.inline.stt { justify-content: flex-start; } /* Speech to Text: its choice right after its name, on the left */
+        .listen .stt select { margin-left: 0; }
         select:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
         option, optgroup { color: #111; background: #fff; }
         button { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 999px;
@@ -1313,7 +1331,7 @@
         </div>
         <div class="cap past" hidden></div>
         <div class="cap user" aria-live="polite"></div>
-        <div class="cap claude"><button type="button" class="bulb" aria-expanded="false" title="Show the reply's extras" aria-label="Show the reply's extras" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.8 10.6c.6.5.8 1.2.8 1.9V16h6v-.5c0-.7.2-1.4.8-1.9A6 6 0 0 0 12 3z"/></svg></button><div class="extras" hidden></div><span class="claude-text" aria-live="polite"></span><div class="reading" hidden><button type="button" class="read-back" title="Back a sentence" aria-label="Back a sentence" hidden><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M8 1L1 5l7 4z"/></svg></button><button type="button" class="read-on" title="Hear the rest" aria-label="Hear the rest" hidden><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 1l7 4-7 4z"/></svg></button></div></div>
+        <div class="cap claude"><button type="button" class="bulb" aria-expanded="false" title="Show the reply's extras" aria-label="Show the reply's extras" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.8 10.6c.6.5.8 1.2.8 1.9V16h6v-.5c0-.7.2-1.4.8-1.9A6 6 0 0 0 12 3z"/></svg></button><button type="button" class="reply-x" title="Close the reply" aria-label="Close the reply"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M8.6 8.6l6.8 6.8M15.4 8.6l-6.8 6.8"/></svg></button><div class="extras" hidden></div><span class="claude-text" aria-live="polite"></span><div class="reading" hidden><button type="button" class="read-back" title="Back a sentence" aria-label="Back a sentence" hidden><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M8 1L1 5l7 4z"/></svg></button><button type="button" class="read-on" title="Hear the rest" aria-label="Hear the rest" hidden><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 1l7 4-7 4z"/></svg></button></div></div>
         <div class="note-row"><div class="cap notice" role="status"></div><div class="cap meter" hidden><div class="bars" aria-hidden="true"><span class="scene" hidden><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="mic"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div><button type="button" class="hush" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17.5a2.7 2.7 0 1 1-1.6-2.5V5.2l11-2.2v12.4a2.7 2.7 0 1 1-1.6-2.5V7.3L9 8.9z"/><path class="off" d="M3.5 3.5l17 17"/></svg></button></div></div>
         <div class="panel" id="cv-settings" role="group" aria-label="Voice settings">
           <button type="button" class="shut" title="Close settings" aria-label="Close settings"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></button>
@@ -1339,16 +1357,20 @@
           </div>
           <div class="listen" role="group" aria-labelledby="cv-listen">
             <div class="head"><span id="cv-listen">Listening</span><button class="details btn-sm" type="button" aria-expanded="false">Details</button></div>
-            <label class="check"><input type="checkbox" name="overlap"><span>Hear Me While Claude Speaks<small>The mic stays on while Claude talks. Claude's own words are left out of what it hears, so what you say at the same time is kept, and Claude listens until you stop.</small><small class="off-note" hidden></small><small class="off-why" hidden></small></span></label>
+            <label class="inline stt">Speech to Text<select name="stt"><option value="auto">Automatic</option><option value="bridge">Bridge</option><option value="browser">Browser</option></select><small>Automatic uses the browser's own speech input, and the bridge where that's missing or isn't hearing you. The bridge records what you say and turns it into text on this computer (whisper.cpp) or with a cloud service. Browser uses the browser's own, with the bridge off; in a browser without one (Brave), it's Voice input off, and you type to Claude.</small><small class="auto-note" hidden></small></label>
+            <p class="bridge-note" hidden><span></span><small></small></p>
+            <label class="check overlap"><input type="checkbox" name="overlap"><span>Hear Me While Claude Speaks<small>The mic stays on while Claude talks. Claude's own words are left out of what it hears, so what you say at the same time is kept, and Claude listens until you stop.</small><small class="choose" hidden>Select one or both</small></span></label>
+            <label class="check bridge-opt headphones" hidden><input type="checkbox" name="headphones"><span>I'm Using Headphones<small>The mic doesn't hear Claude through headphones, so the bridge can go on listening while Claude speaks.</small><small class="warn" hidden>Only with headphones on. Through speakers the mic records Claude's voice too, and Claude takes its own words as yours.</small></span></label>
+            <label class="check bridge-opt echo-filter" hidden><input type="checkbox" name="echoFilter"><span>Filter Claude's Voice<small>The bridge goes on listening while Claude speaks, and Claude's own words are taken out of what whisper.cpp hears, as they are from the browser's speech input. Only with whisper.cpp on this computer.</small><small class="warn" hidden><span class="moot" hidden>Not needed with headphones. </span>Expect some words to be misheard. Your computer's echo cancellation has to quiet Claude's voice first: whisper.cpp then runs while Claude talks, your words said over Claude's can come out garbled, and some of Claude's can still get through.</small></span></label>
             <label class="inline">End of Your Turn<select name="endPause"><option value="500">0.5 seconds</option><option value="800">0.8 seconds</option><option value="1000">1 second</option><option value="1500">1.5 seconds</option><option value="2500">2.5 seconds</option></select><small>How long a pause in your speaking sends what you said.</small></label>
-            <label class="inline stt">Speech to Text<select name="stt"><option value="auto">Automatic</option><option value="browser">Browser</option><option value="bridge">Bridge</option></select><small>Automatic uses the browser's own speech input, and the bridge's where that's missing or isn't hearing you. The bridge records what you say and turns it into text on this computer (whisper.cpp) or with a cloud service.</small><small class="auto-note" hidden></small></label>
-            <label class="inline mic-back">Mic Back After Claude<select name="micBack"><option value="250">0.25 seconds</option><option value="700">0.7 seconds</option><option value="1200">1.2 seconds</option></select><small>With Hear Me While Claude Speaks off, the mic is off while Claude talks and comes back this long after, once the echo has faded.</small></label>
+            <label class="inline mic-back">Mic Back After Claude<select name="micBack"><option value="250">0.25 seconds</option><option value="700">0.7 seconds</option><option value="1200">1.2 seconds</option></select><small>When Hear Me While Claude Speaks is off or not active, the mic is off while Claude talks and comes back this long after, once the echo has faded. Longer if Claude hears the end of its own words.</small></label>
           </div>
           <div class="tabs" role="group" aria-labelledby="cv-tabs">
             <div class="head"><span id="cv-tabs">Finding This Tab</span><button class="details btn-sm" type="button" aria-expanded="false">Details</button></div>
+            <small class="sub">When answering while this tab is out of sight...</small>
             <label class="check raise"><input type="checkbox" name="raise"><span>Bring This Tab Forward<small>When Claude starts to answer while this tab is out of sight, the local bridge switches to it and brings its window to the front (on a Mac, with the bridge running). The first time, macOS asks whether the bridge's app may control the browser.</small></span></label>
             <label class="check notify"><input type="checkbox" name="notify"><span>Notify Me<small>When Claude starts to answer while this tab is out of sight, a notification shows. Clicking it brings this tab to the front. The browser asks once whether to allow notifications.</small><small class="notify-note" hidden></small></span></label>
-            <small class="hint one-tab">Voice is on in one of this site's tabs at a time: turning it on here turns it off in the others.</small>
+            <small class="hint one-tab">Turning voice input on here will turn off voice input in your other tabs using this website.</small>
           </div>
           <div class="agent" role="group" aria-labelledby="cv-agent">
             <div class="head"><span id="cv-agent">Agent</span><a class="btn-sm keys" href="#edit=keys" title="Set My Keys">Keys</a></div>
@@ -1369,7 +1391,7 @@
           <button class="kb type" type="button" title="Type to Claude" aria-label="Type to Claude">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 12.5h.01M10 12.5h.01M14 12.5h.01M18 12.5h.01M7 16h10"/></svg>
           </button>
-          <button class="pill" type="button"><span class="dot"></span><span class="label">Enable voice</span></button>
+          <button class="pill" type="button"><span class="dot"></span><span class="label">Enable voice input</span></button>
           <div class="ctl"><div class="ctl-pill">
             <div class="more">
               <button class="kb audio" type="button" title="Pause voice" aria-label="Pause voice" aria-pressed="false">
@@ -1417,7 +1439,7 @@
     const showPanel = (on) => {
       if (on !== panel.classList.contains('on')) wrap.style.width = on ? `${wrap.getBoundingClientRect().width}px` : '';
       panel.classList.toggle('on', on); wrap.classList.toggle('settings-open', on); gear.setAttribute('aria-expanded', String(on));
-      if (on) { actions.panelOpened(); fitPanel(); markAutoChanges(); }
+      if (on) { actions.panelOpened(); fitPanel(); markAutoChanges(); } else panel.style.paddingBottom = ''; // room kept by keepInPlace
     };
     // The ⚙ button's dot: an automatic change (.auto-changed, a .failed voice) the panel hasn't been opened to see yet.
     let autoSeen = '';
@@ -1459,9 +1481,11 @@
     }
     function fitPanel() {
       if (!panel.classList.contains('on')) return;
+      const scrolled = panel.scrollTop; // Uncapped for a moment, the panel loses its scroll: a checkbox clicked lower down kept jumping it to the top
       panel.style.maxHeight = '';
       const top = panel.getBoundingClientRect().top, limit = panelTopLimit();
       if (top < limit) panel.style.maxHeight = `${Math.max(120, panel.offsetHeight - (limit - top))}px`;
+      if (scrolled) panel.scrollTop = scrolled;
     }
     window.addEventListener('resize', fitPanel);
     window.addEventListener('scroll', () => requestAnimationFrame(fitPanel), { passive: true }); // The search filters scrolling away, or fixed at the top (localsite, on scroll too)
@@ -1496,7 +1520,20 @@
     const listenBox = $('.listen'), listenDetails = $('.listen .details');
     listenDetails.addEventListener('click', () => listenDetails.setAttribute('aria-expanded', String(listenBox.classList.toggle('open'))));
     const listenInputs = [...root.querySelectorAll('.listen input, .listen select')];
-    listenInputs.forEach((c) => c.addEventListener('change', () => actions.listening(c.name, c.type === 'checkbox' ? c.checked : c.name === 'stt' ? c.value : Number(c.value))));
+    // A choice that shows or hides lines (the bridge's note above Hear Me While Claude Speaks, its options below) keeps
+    // the clicked one where it was on screen. Lines gone from the bottom would pull the panel back up, so the space they
+    // took stays (padding) while the panel is open.
+    const keepInPlace = (c, change) => {
+      const at = () => c.getBoundingClientRect().top, was = at(); change();
+      const by = at() - was; if (!by || !panel.classList.contains('on')) return;
+      const short = panel.scrollTop + by - (panel.scrollHeight - panel.clientHeight);
+      if (short > 0) panel.style.paddingBottom = `${parseFloat(getComputedStyle(panel).paddingBottom) + short}px`;
+      panel.scrollTop += by;
+    };
+    listenInputs.forEach((c) => c.addEventListener('change', () => {
+      keepInPlace(c, () => actions.listening(c.name, c.type === 'checkbox' ? c.checked : c.name === 'stt' ? c.value : Number(c.value)));
+      if (c.name === 'stt' && c.value !== 'browser') showPanel(false); // Automatic or the bridge: listening goes on, and the settings close
+    }));
     const tabsBox = $('.tabs'), tabsDetails = $('.tabs .details');
     tabsDetails.addEventListener('click', () => tabsDetails.setAttribute('aria-expanded', String(tabsBox.classList.toggle('open'))));
     const tabInputs = [...root.querySelectorAll('.tabs input')];
@@ -1714,6 +1751,8 @@
     bulb.addEventListener('click', () => showExtras(bulb.getAttribute('aria-expanded') !== 'true'));
     const importantText = $('.important-text'), dots = $('.dots'), menu = $('.menu');
     $('.imp-x').addEventListener('click', () => actions.closeConversation());
+    // The reply's X: the reply (its extras too) and your words above it go, until the next reply
+    $('.reply-x').addEventListener('click', () => { clearTimeout(fadeTimer); userCap.textContent = ''; showReply(false); });
     // The Conversation box's ⋯ menu. Expand shows the last reply again once its captions have faded, and Shrink hides it
     // (or a past conversation). Choose lists past conversations, newest first, under Show All.
     const when = (at) => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -1880,6 +1919,16 @@
       },
       fade(ms = 8000) { clearTimeout(fadeTimer); fadeTimer = setTimeout(() => { showReply(false); userCap.textContent = ''; }, ms); },
       showInput(focus) { form.classList.add('on'); fitPanel(); if (focus) input.focus(); },
+      /** Opens the ⚙ panel at its Listening settings, as when the browser keeps "Enable voice input" from listening. */
+      /** n: how many other tabs of this site have the widget open, or null where that can't be told (no BroadcastChannel). */
+      otherTabs(n) {
+        $('.one-tab').textContent = `Turning voice input on here will turn off voice input in ${n === 1 ? 'the other tab' : n > 1 ? `the other ${n} tabs` : 'your other tabs'} using this website.`;
+      },
+      openSettings() {
+        showPanel(true);
+        const toListening = () => { if (!listenBox.hidden && panel.classList.contains('on')) panel.scrollTop += listenBox.getBoundingClientRect().top - panel.getBoundingClientRect().top - 8; };
+        requestAnimationFrame(toListening); setTimeout(toListening, 450); // again once it has grown to its height
+      },
       addInput,
       /** The typing box and the captions above the controls close (notes stay), as when a page's own panel opens
        *  there. Claude keeps listening, and the next reply shows as usual. */
@@ -1965,24 +2014,46 @@
         listenInputs.forEach((c) => { if (c.type === 'checkbox') c.checked = !!o[c.name]; else c.value = String(o[c.name]); });
         $('.stt').hidden = !stt;
         const sttSel = $('[name="stt"]');
-        if (stt) sttSel.querySelector('[value="bridge"]').textContent = `Bridge (${stt.name})`;
-        sttSel.querySelector('[value="browser"]').disabled = noSR;
-        const off = !!(stt && (recording || noSR || o.stt === 'bridge')), overlap = $('[name="overlap"]'), offNote = $('.off-note'), offWhy = $('.off-why');
-        overlap.closest('label').hidden = noSR && !off;
-        overlap.disabled = off;
-        offNote.hidden = offWhy.hidden = !off;
+        // Automatic, which says when it has picked the bridge, then the bridge, then Browser, which turns the bridge off. In
+        // a browser without speech input of its own (Brave), Browser is Voice input off (speechOff), and what's about
+        // speaking goes: Hear Me While Claude Speaks, End of Your Turn and Mic Back After Claude
+        const inputOff = noSR && o.stt === 'browser';
+        const off = !inputOff && !!(stt && (recording || noSR || o.stt === 'bridge')), overlap = $('label.overlap'), note = $('.bridge-note');
+        if (stt) {
+          sttSel.querySelector('[value="bridge"]').textContent = `${stt.name} bridge`;
+          sttSel.querySelector('[value="auto"]').textContent = o.stt === 'auto' && off ? 'Automatic (bridge now)' : 'Automatic';
+        }
+        sttSel.querySelector('[value="browser"]').textContent = noSR ? 'Voice input off' : off ? 'Browser (bridge off)' : 'Browser';
+        $('[name="endPause"]').closest('label').hidden = inputOff;
+        // Hear Me While Claude Speaks can't apply to a recording by itself, so while the bridge is in use, checking it shows
+        // "Select one or both" and, under it, I'm Using Headphones and Filter Claude's Voice (whisper.cpp on this computer
+        // only). A line above says why, until one of them is on (bridgeOK).
+        const local = !!(stt && stt.local), bridgeOK = off && !!o.overlap && (!!o.headphones || (!!o.echoFilter && local));
+        overlap.hidden = !off && noSR;
+        const choose = overlap.querySelector('.choose');
+        choose.hidden = !off || !o.overlap; choose.textContent = local ? 'Select one or both' : 'Select the option below';
+        note.hidden = !off; // why the bridge is in use stays true with an option on; only what it can't do then goes
+        $('.bridge-opt.headphones').hidden = !off || !o.overlap;
+        $('.bridge-opt.echo-filter').hidden = !off || !local || !o.overlap;
+        $('.bridge-opt.headphones .warn').hidden = !o.headphones;
+        $('.bridge-opt.echo-filter .warn').hidden = !o.echoFilter;
+        $('.bridge-opt.echo-filter .moot').hidden = !o.headphones; // With headphones on too, the filter isn't used (turnDone)
         if (off) {
           const cloudflare = /cloudflare/i.test(stt.name);
-          offNote.textContent = `Not active while speech goes through ${stt.name}${cloudflare ? ' (with the team passphrase)' : ''}: the mic is off while ${shownName()} speaks.`;
-          offWhy.textContent = `${stt.name} takes a recording of each turn, and ${shownName()}'s own voice can't be taken out of a recording as it is from the browser's word-by-word speech input.`
+          note.firstChild.textContent = `${stt.name} bridge in use${noSR ? ` because ${browserName || 'this browser'} does not support voice input` : ''}${bridgeOK ? '' : `, simultaneous speaking and listening not available${o.overlap ? ` until you select ${local ? 'one' : 'the option'} below` : ` unless Hear Me While ${shownName()} Speaks is on`}`}.`
+            + (noSR ? ' Choose Voice input off above to type instead.' : '');
+          note.lastChild.textContent = bridgeOK ? `With ${o.headphones ? "I'm Using Headphones" : `Filter ${shownName()}'s Voice`} on, the bridge goes on recording while ${shownName()} speaks.`
+            + (noSR ? ' This browser has no speech input of its own, so without the bridge there is no listening.' : '')
+            + (stt.local ? '' : ` That sends the audio of ${shownName()}'s turns to ${cloudflare ? "Whisper, on the site's Cloudflare Workers AI quota" : `${stt.name}, which bills for each minute of audio`}, along with yours.`)
+            : `The bridge takes a recording of each turn, and ${shownName()}'s own voice can't be taken out of a recording as it is from the browser's word-by-word speech input, so the mic is off while ${shownName()} speaks.`
+            + (noSR ? ' This browser has no speech input of its own, so without the bridge there is no listening.' : ` Choose Browser above to turn the bridge off and use Hear Me While ${shownName()} Speaks by itself.`)
             + (cloudflare ? ` Listening over ${shownName()} would also send that voice to Whisper, on the site's Cloudflare Workers AI quota: 10,000 neurons a day free (about 3.5 hours of audio), then billed by Cloudflare on its paid plan. That's apart from the Claude API usage, which Anthropic bills.`
               : stt.local ? '' : ` Listening over ${shownName()} would also send that voice to ${stt.name}, which bills for each minute of audio.`);
         }
-        $('.mic-back').hidden = !!o.overlap || noSR;
+        $('.mic-back').hidden = inputOff || (off ? bridgeOK : !!o.overlap || noSR); // shown whenever the mic is off while Claude speaks
         const autoNote = $('.stt .auto-note');
         autoNote.hidden = !switched; autoNote.textContent = switched || '';
         $('.stt').classList.toggle('auto-changed', !!switched);
-        overlap.closest('label').classList.toggle('auto-changed', !!switched && off && !noSR && !!o.overlap);
         markAutoChanges();
       },
       /** Finding This Tab: { raise, notify }. canRaise: the bridge can bring tabs forward here; canNotify: this browser
@@ -2091,6 +2162,13 @@
   // which works in every iOS browser, into the typing box.
   const isBrave = !!navigator.brave;
   const isIosOther = /CriOS|FxiOS|EdgiOS|OPiOS/.test(navigator.userAgent);
+  // This browser's name, for "...because Brave browser does not support voice input", or '' when it isn't known
+  const browserName = (() => {
+    const ua = navigator.userAgent, on = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? ' on iPad' : /iPhone|iPod/.test(ua) ? ' on iPhone' : '';
+    const name = isBrave ? 'Brave' : /CriOS/.test(ua) ? 'Chrome' : /FxiOS|Firefox\//.test(ua) ? 'Firefox' : /EdgiOS|Edg\//.test(ua) ? 'Edge' : /OPiOS|OPR\//.test(ua) ? 'Opera'
+      : /Vivaldi/.test(ua) ? 'Vivaldi' : /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /DuckDuckGo/.test(ua) ? 'DuckDuckGo' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '';
+    return name && `${name} browser${on}`;
+  })();
   const SR = isBrave || isIosOther ? null : (window.SpeechRecognition || window.webkitSpeechRecognition);
   const noSrNote = () => (isBrave
     ? `Brave blocks the speech recognition this needs. Use Chrome, Edge or Safari to talk, or type to ${shownName()} here.`
@@ -2139,7 +2217,7 @@
       emit('closed');
     },
     // The round button after "I'm listening.": a conversation ends without a goodbye, and voice goes off, letting go of the
-    // mic, until "Enable voice"
+    // mic, until "Enable voice input"
     stopListening() {
       if (mode === 'listening' || mode === 'thinking' || mode === 'speaking') { interrupt(); endConversation(false); }
       stop(); releaseMic();
@@ -2147,7 +2225,7 @@
     mood(m) { scene.applyMood(m); scene.pulse(0.35); },
     pill() {
       unlockAudio();
-      if (mode === 'off') { emit('enable'); return start(); } // "Enable voice" (talk-circle.js opens the circle)
+      if (mode === 'off' || mode === 'error') { emit('enable'); return start(); } // "Enable voice input" (talk-circle.js opens the circle), or again after "Voice unavailable"
       if (mode === 'speaking' || mode === 'thinking') return holdReply();
       if (mode === 'listening') return endConversation(false);
       if (mode === 'wake') return beginConversation('');
@@ -2182,7 +2260,7 @@
     motion() { setMotionPaused(!motionPaused); },
     hold() { if (playForClaude()) hold(!(audioPaused || motionPaused || listenPaused)); }, // the widget's own play button, idle with nothing under way
     playAdopted() { syncPlayButton(); },
-    panelOpened() { checkAgent(); loadVoices(); showAccess(); },
+    panelOpened() { checkAgent(); loadVoices(); showAccess(); countTabs(); },
     signoff: () => signoff(),
     keys: setMyKeys,
     textOutput(name, on) {
@@ -2219,12 +2297,12 @@
   // Claude" (the pill says so: wake, heard by voice), then "I'm listening for “Ok Claude”", unless listening is paused.
   // The mic's bars need the mic level's analyser (data-mic-level isn't "false"); the scene's music shows either way.
   const syncMeter = () => {
-    const waking = mode === 'wake' && !elsewhere && wakeByVoice(), on = !listenPaused && (mode === 'listening' || waking);
+    const waking = mode === 'wake' && !elsewhere && wakeByVoice(), on = !listenPaused && (!!SR || viaBridgeStt) && (mode === 'listening' || waking);
     ui.listening(!on ? '' : waking ? `I’m listening for “Ok ${shownName()}”` : 'I’m listening.'); ui.meter(micAn, on);
   };
   function setMode(m) {
     if (m === 'speaking' && mode !== 'speaking' && Date.now() >= echoUntil) { echoWords = []; echoStarts = new Set(); } // a new stretch of Claude's voice
-    if (mode === 'speaking' && m !== 'speaking') echoUntil = Date.now() + ECHO_TAIL;
+    if (mode === 'speaking' && m !== 'speaking') { echoUntil = Date.now() + ECHO_TAIL; micBackAt = Date.now() + listenOpt.micBack; }
     if (m === 'speaking' && mode !== 'speaking') lookHere();
     if (mode === 'speaking' && m !== 'speaking') readingFrom = '';
     mode = m; micHold(m === 'speaking');
@@ -2236,7 +2314,7 @@
     emit('state', { state: m });
   }
 
-  const LABELS = { off: 'Enable voice', get wake() { return wakeByVoice() ? 'Begin conversation' : viaBridgeStt ? 'Tap to talk' : 'Type to start'; }, listening: 'Listening… say “Thanks” to finish', thinking: 'Thinking…', speaking: 'Speaking… tap to interrupt', error: 'Voice unavailable' };
+  const LABELS = { off: 'Enable voice input', get wake() { return wakeByVoice() ? 'Begin conversation' : viaBridgeStt ? 'Tap to talk' : 'Type to start'; }, listening: 'Listening… say “Thanks” to finish', thinking: 'Thinking…', speaking: 'Speaking… tap to interrupt', error: 'Voice unavailable' };
   function showState() {
     ui.setState(mode, mode === 'off' && elsewhere ? 'Voice is on in another tab'
       : (audioPaused || motionPaused) && (mode === 'speaking' || mode === 'thinking') ? 'Click play to resume.'
@@ -2642,10 +2720,11 @@
 
   // Listening, also in the settings panel (the header's notes): remembered in this browser.
   const LISTEN_KEY = 'voice-chat:listening';
-  const listenOpt = { overlap: true, endPause: 800, micBack: 700, stt: 'auto' };
+  const listenOpt = { overlap: true, endPause: 800, micBack: 250, stt: 'auto', headphones: false, echoFilter: false };
   try {
     const saved = JSON.parse(localStorage.getItem(LISTEN_KEY) || 'null');
     if (saved) Object.keys(listenOpt).forEach((k) => { if (typeof saved[k] === typeof listenOpt[k]) listenOpt[k] = saved[k]; });
+    if (saved && saved.micBack === 700) listenOpt.micBack = 250; // 0.7 seconds was the default, saved with any other choice here
   } catch (e) { /* storage blocked or unreadable */ }
   if (!['auto', 'browser', 'bridge'].includes(listenOpt.stt)) listenOpt.stt = 'auto';
   const showListening = () => ui.setListening(listenOpt, !SR, transcriber, viaBridgeStt, viaBridgeStt ? sttSwitch : '');
@@ -3097,9 +3176,9 @@
           if (missed && canHandOverSilence && ++srMisses >= 2 && handOver()) return;
         }
         if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-          wantListening = false; setMode('error'); ui.note('Microphone access was blocked. Allow it in the address bar, then tap the button. You can also type.', 12000, true); ui.showInput();
+          wantListening = false; setMode('error'); ui.note('Microphone access was blocked. Allow it in the address bar, then tap the button. You can also type.', 12000, true); ui.showInput(); ui.openSettings();
         } else if (e.error === 'audio-capture') {
-          wantListening = false; setMode('error'); ui.note('No microphone was found. Connect one, then tap the button. You can also type.', 12000); ui.showInput();
+          wantListening = false; setMode('error'); ui.note('No microphone was found. Connect one, then tap the button. You can also type.', 12000); ui.showInput(); ui.openSettings();
         } else if (e.error === 'network') {
           // A few in a row with nothing heard means the speech service is unreachable, not a blip.
           if (++networkErrors >= 3 && handOver()) return;
@@ -3140,8 +3219,17 @@
     let ctx = null, ownCtx = false, src = null, node = null, stream = null, ownStream = false, on = false;
     let pre = [], chunks = [], inSpeech = false, speechMs = 0, silentMs = 0, totalMs = 0, floor = 0.004;
     let queue = Promise.resolve();
-    const canHear = () => !listenPaused && Date.now() >= echoUntil && (mode === 'listening' || (mode === 'wake' && wakeByVoice()));
-    function reset() { pre = []; chunks = []; inSpeech = false; speechMs = 0; silentMs = 0; totalMs = 0; }
+    // Claude's voice can't be taken out of a recording, so it starts listenOpt.micBack after Claude stops (micBackAt),
+    // unless Hear Me While Claude Speaks is on with headphones or Filter Claude's Voice (bridgeOverlap): then it goes on
+    // while Claude speaks. echoed: this turn was recorded while Claude's voice was about, so its text is filtered.
+    let echoed = false;
+    const canHear = () => {
+      if (listenPaused) return false;
+      const over = bridgeOverlap();
+      if (!over && Date.now() < micBackAt) return false;
+      return mode === 'listening' || (mode === 'speaking' && over) || (mode === 'wake' && wakeByVoice());
+    };
+    function reset() { pre = []; chunks = []; inSpeech = false; speechMs = 0; silentMs = 0; totalMs = 0; echoed = false; }
     function onAudio(e) {
       const d = e.inputBuffer.getChannelData(0), ms = (d.length / ctx.sampleRate) * 1000;
       if (!canHear()) { if (inSpeech || pre.length) reset(); return; }
@@ -3150,6 +3238,7 @@
       // Speech: well above the room's own level (floor, which follows the quiet between words).
       const rms = Math.sqrt(sum / d.length), loud = rms > Math.max(0.012, floor * 3);
       const copy = new Float32Array(d);
+      if (echoNear()) echoed = true;
       if (!inSpeech) {
         if (!loud) floor = floor * 0.9 + rms * 0.1;
         pre.push(copy); // a moment before the first loud part, so the first word's start isn't cut
@@ -3163,11 +3252,11 @@
     }
     // A turn: sent unless it was only a click or a cough. Turns are turned into text one after another, in order.
     function turnDone() {
-      const got = chunks, rate = ctx.sampleRate, enough = speechMs >= BRIDGE_MIN_SPEECH;
+      const got = chunks, rate = ctx.sampleRate, enough = speechMs >= BRIDGE_MIN_SPEECH, filter = echoed && listenOpt.echoFilter && !listenOpt.headphones;
       reset();
       if (!enough) return;
       const wav = toWav(got, rate);
-      queue = queue.then(() => transcribe(wav)).then(bridgeHeard).catch((err) => {
+      queue = queue.then(() => transcribe(wav)).then((text) => bridgeHeard(filter && text ? stripEcho(text).trim() : text)).catch((err) => {
         console.warn('[voice-chat] speech to text through the bridge failed:', err.message);
         if (mode === 'listening') ui.user('');
         if (err.passphrase) { // The Worker's: once it's entered, what's said next goes through
@@ -3244,8 +3333,17 @@
     if (!text) { if (mode === 'listening' && !pending) ui.user(''); return; }
     if (mode === 'wake') { const m = text.match(WAKE_RE); if (m) beginConversation(text.slice(m.index + m[0].length).trim()); return; }
     if (mode === 'thinking') { if (isThanks(text)) { interrupt(); endConversation(true); } else queuedTurn = (queuedTurn + ' ' + text).trim(); return; }
+    if (mode === 'speaking') { // heard over Claude (bridgeOverlap): "Thanks" ends it, and the wake phrase interrupts, as onFinal does
+      if (isThanks(text)) { interrupt(); endConversation(true); return; }
+      const m = text.match(WAKE_RE);
+      if (m) { interrupt(); const rest = text.slice(m.index + m[0].length).trim(); if (rest) handleUtterance(rest); return; }
+    }
     if (mode === 'listening' || mode === 'speaking') { const t = text.replace(WAKE_RE, ' ').trim(); if (t) deliver(t); }
   }
+  // Hear Me While Claude Speaks through the bridge, which records a turn at a time: with I'm Using Headphones (the mic
+  // doesn't hear Claude), or Filter Claude's Voice, only with the bridge's whisper.cpp on this computer (a cloud service
+  // would bill for Claude's voice too). Both are off at first.
+  function bridgeOverlap() { return listenOpt.overlap && (listenOpt.headphones || (listenOpt.echoFilter && !!(transcriber && transcriber.local))); }
   // Listening through the bridge (on) or the browser's recognition, while the widget is on.
   async function listenVia(bridge, note) {
     if (mode === 'off' || mode === 'error') { viaBridgeStt = false; return true; }
@@ -3253,10 +3351,13 @@
     if (bridge) {
       stopRecognition();
       viaBridgeStt = true;
-      const ok = await bridgeRec.start();
+      // The mic level first, if "Enable voice input" didn't start it (as with Voice input off then), so the recorder shares
+      // its mic and the meter beside "I'm listening" has its level
+      const level = cfg.micLevel && !micStream ? await startMicLevel() : true;
+      const ok = level === 'denied' ? 'denied' : await bridgeRec.start();
       if (ok !== true) {
         viaBridgeStt = false;
-        if (ok === 'denied') { setMode('error'); ui.note('Microphone access was blocked. Allow it in the address bar, then tap the button. You can also type.', 12000, true); ui.showInput(); }
+        if (ok === 'denied') { setMode('error'); ui.note('Microphone access was blocked. Allow it in the address bar, then tap the button. You can also type.', 12000, true); ui.showInput(); ui.openSettings(); }
         else { ui.note(`The microphone couldn’t be recorded here. You can type to ${shownName()} instead.`, 10000); ui.showInput(); }
         showListening(); showState(); emit('stt', { via: 'none' });
         return false;
@@ -3280,7 +3381,9 @@
     return true;
   }
   // The Speech to Text choice, changed in the settings panel.
-  function applyStt() { listenVia(wantBridgeStt() || (!SR && bridgeSttReady())); }
+  function applyStt() { listenVia(wantBridgeStt() || (!SR && bridgeSttReady() && !speechOff())); }
+  // Speech to Text on Browser where the browser has no speech input of its own (Brave): no listening, only typing
+  function speechOff() { return !SR && listenOpt.stt === 'browser'; }
 
   // A pause of listenOpt.endPause (0.8 seconds unless changed) without new words means you've finished. The recogniser's
   // own "final" result can lag well behind that, so the pause is timed from the last interim words and acted on without
@@ -3296,7 +3399,7 @@
   // ("go up" for "grow up"), starting with the same letter, when the next one matches. What's left is yours; shorter matches stay, since answers
   // often repeat a question's words.
   const ECHO_TAIL = 1500, ECHO_RUN = 3;
-  let echoWords = [], echoStarts = new Set(), echoUntil = 0;
+  let echoWords = [], echoStarts = new Set(), echoUntil = 0, micBackAt = 0;
   const echoResults = new Set(); // indexes of this recognition session's results first heard with the echo about
   const echoNear = () => mode === 'speaking' || Date.now() < echoUntil;
   const plain = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}']+/gu, '');
@@ -3327,6 +3430,12 @@
     if (!listenOpt.overlap || !echoWords.length) return text;
     if (echoNear()) echoResults.add(i);
     if (!echoResults.has(i)) return text;
+    return stripEcho(text);
+  }
+  // Claude's own words taken out of what was heard: runs of them, in Claude's order (heard(), and the bridge's turns with
+  // Filter Claude's Voice)
+  function stripEcho(text) {
+    if (!echoWords.length) return text;
     const said = text.split(/\s+/).filter(Boolean), words = said.map(plain);
     const kept = [];
     let after = -1; // where the last run of Claude's words ended in echoWords
@@ -4113,9 +4222,27 @@
     if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
     scene.setLevelSource(null);
   }
+  // The site's other tabs with the widget open (otherTabs), counted for Finding This Tab's line on voice going off in them.
+  // Each says hello when it opens and bye when it goes; opening the ⚙ panel asks again (roll), dropping any tab that
+  // went without saying bye.
+  const otherTabs = new Set();
+  const showTabCount = () => ui.otherTabs(channel ? otherTabs.size : null);
+  function countTabs() {
+    if (!channel) return showTabCount();
+    otherTabs.clear(); channel.postMessage({ t: 'roll', id: tabId });
+    setTimeout(showTabCount, 250);
+  }
+  if (channel) {
+    channel.postMessage({ t: 'hello', id: tabId });
+    window.addEventListener('pagehide', () => channel.postMessage({ t: 'bye', id: tabId }));
+    window.addEventListener('pageshow', (e) => { if (e.persisted) channel.postMessage({ t: 'hello', id: tabId }); }); // back from the back-forward cache
+  }
   if (channel) channel.onmessage = ({ data: d }) => {
     if (!d || d.id === tabId) return;
-    if (d.t === 'claim') yieldVoice();
+    if (d.t === 'hello' || d.t === 'roll') { channel.postMessage({ t: 'here', id: tabId, to: d.id }); if (d.t === 'hello') { otherTabs.add(d.id); showTabCount(); } }
+    else if (d.t === 'here') { if (d.to === tabId) { otherTabs.add(d.id); showTabCount(); } }
+    else if (d.t === 'bye') { otherTabs.delete(d.id); showTabCount(); }
+    else if (d.t === 'claim') yieldVoice();
     else if (d.t === 'who' && inConversation()) channel.postMessage({ t: 'busy', id: tabId, to: d.id });
     else if (d.t === 'busy' && d.to === tabId) otherBusy = true;
   };
@@ -4231,14 +4358,14 @@
     if (mode !== 'off' && mode !== 'error') return;
     loadVoices();
     await statusReady; // whether the bridge can turn speech into text (transcriber)
-    if (!SR && !bridgeSttReady()) {
+    if (!SR && (!bridgeSttReady() || speechOff())) {
       setMode('wake');
-      ui.note(noSrNote(), 10000);
-      ui.showInput();
+      if (!speechOff()) ui.note(noSrNote(), 10000);
+      ui.showInput(); ui.openSettings(); // the Listening settings: the bridge, or speech input turned back on
       return;
     }
     const mic = cfg.micLevel ? await startMicLevel() : true;
-    if (mic === 'denied') { setMode('error'); ui.note('Microphone access was blocked. Allow it in the address bar, then tap the button. You can also type.', 12000, true); ui.showInput(); return; }
+    if (mic === 'denied') { setMode('error'); ui.note('Microphone access was blocked. Allow it in the address bar, then tap the button. You can also type.', 12000, true); ui.showInput(); ui.openSettings(); return; }
     claimVoice();
     setMode('wake');
     if (wantBridgeStt() || !SR) listenVia(true); else startRecognition();
