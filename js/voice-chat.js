@@ -2260,7 +2260,7 @@
     motion() { setMotionPaused(!motionPaused); },
     hold() { if (playForClaude()) hold(!(audioPaused || motionPaused || listenPaused)); }, // the widget's own play button, idle with nothing under way
     playAdopted() { syncPlayButton(); },
-    panelOpened() { checkAgent(); loadVoices(); showAccess(); countTabs(); },
+    panelOpened() { checkAgent(); loadVoices(); showAccess(); countTabs(); checkLocalFocus(); },
     signoff: () => signoff(),
     keys: setMyKeys,
     textOutput(name, on) {
@@ -4050,7 +4050,7 @@
         transcriber = server.transcribe || null;
         showListening(); showState(); emit('stt', { via: viaBridgeStt ? transcriber && transcriber.name : SR ? 'browser' : 'none' });
       }
-      if (!!server.focus !== bridgeFocus) { bridgeFocus = !!server.focus; showTabs(); }
+      if ('focus' in server && !!server.focus !== bridgeFocus) { bridgeFocus = !!server.focus; showTabs(); } // the bridge's (the Worker's has none)
       if (server.worker) server = null; // The deployed Worker's: only speech to text, no view of running replies
     } catch (e) { server = null; }
     showAgent();
@@ -4285,7 +4285,18 @@
     if (!navigator.userAgentData && /Version\/[\d.]+ Safari\//.test(ua)) return 'Safari';
     return '';
   })();
-  const FOCUS_URL = cfg.endpoint.replace(/\/?$/, '/focus');
+  // On a deployed page, the bridge on this computer is asked only with the site's Access Local setting Enabled (#accesslocal
+  // in its Settings menu, localsite.js shouldAccessLocalhost), and only to bring this tab forward. Otherwise a page
+  // reaches the bridge only from localhost (viaBridge).
+  const accessLocal = () => !viaBridge && !isLocal && typeof window.shouldAccessLocalhost === 'function' && !!window.shouldAccessLocalhost();
+  const FOCUS_URL = viaBridge ? cfg.endpoint.replace(/\/?$/, '/focus') : `http://127.0.0.1:${bridgePort}/api/voice-chat/focus`;
+  async function checkLocalFocus() {
+    if (viaBridge || isLocal) return; // the bridge's status says (checkAgent)
+    const on = accessLocal() && !!FOCUS_APP && await fetch(FOCUS_URL, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : {})).then((r) => !!r.focus).catch(() => false);
+    if (on !== bridgeFocus) { bridgeFocus = on; showTabs(); }
+  }
+  document.addEventListener('accesslocalChanged', () => checkLocalFocus()); // localsite.js, when Access Local changes
+  setTimeout(checkLocalFocus, 1500);
   async function askToNotify() {
     notifyNote = '';
     let p = Notification.permission;

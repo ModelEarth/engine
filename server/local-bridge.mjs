@@ -79,6 +79,17 @@ function originAllowed(origin) {
   } catch { return false; }
 }
 
+// Deployed pages (https) may ask for one thing only: bringing their tab to the front (/focus), and whether that's on. The
+// widget asks only when the site's Access Local setting (#accesslocal in its Settings menu, localsite.js) is Enabled.
+// FOCUS_ORIGINS: the sites, each with its subdomains (comma-separated).
+const focusSites = (process.env.FOCUS_ORIGINS || 'model.earth,neighborhood.org,dreamstudio.com,membercommons.org').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+function focusOriginAllowed(origin) {
+  try {
+    const { protocol, hostname } = new URL(origin);
+    return protocol === 'https:' && focusSites.some((d) => hostname === d || hostname.endsWith('.' + d));
+  } catch { return false; }
+}
+
 // ---------- backends ----------
 const cliWorkDir = mkdtempSync(path.join(tmpdir(), 'voice-chat-')); // empty dir: no CLAUDE.md, no project files
 
@@ -425,13 +436,17 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
 
   if (url.pathname === API_PATH || ['/health', '/status', '/transcribe', '/focus', '/presence', '/tabs', '/tabs/stop', '/voices', '/speak', '/added'].some((p) => url.pathname === API_PATH + p)) {
-    if (!originAllowed(origin)) { res.writeHead(403); return res.end('Origin not allowed'); }
+    const focusOnly = !originAllowed(origin) && url.pathname === API_PATH + '/focus' && focusOriginAllowed(origin);
+    if (!originAllowed(origin) && !focusOnly) { res.writeHead(403); return res.end('Origin not allowed'); }
     const cors = origin ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {};
     const reply = (code, obj) => { res.writeHead(code, { ...cors, 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); };
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, { ...cors, 'access-control-allow-methods': 'POST, GET, DELETE, OPTIONS', 'access-control-allow-headers': 'content-type, x-team-passphrase, x-provider-name, x-provider-key', 'access-control-expose-headers': 'x-voice-words, x-voice-source', 'access-control-max-age': '600' });
+      // A deployed page reaching this computer: Chrome's check before it, answered for /focus only (focusOnly)
+      const local = req.headers['access-control-request-private-network'] ? { 'access-control-allow-private-network': 'true' } : {};
+      res.writeHead(204, { ...cors, ...local, 'access-control-allow-methods': focusOnly ? 'POST, GET, OPTIONS' : 'POST, GET, DELETE, OPTIONS', 'access-control-allow-headers': focusOnly ? 'content-type' : 'content-type, x-team-passphrase, x-provider-name, x-provider-key', 'access-control-expose-headers': 'x-voice-words, x-voice-source', 'access-control-max-age': '600' });
       return res.end();
     }
+    if (url.pathname.endsWith('/focus') && req.method === 'GET') return reply(200, { focus: FOCUS }); // whether it's on, for a deployed page
     if (url.pathname.endsWith('/health')) {
       res.writeHead(200, { ...cors, 'content-type': 'application/json' });
       return res.end(JSON.stringify({ ok: true, backend: BACKEND, model: MODEL }));
