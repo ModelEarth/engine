@@ -92,6 +92,9 @@
  * Conversation box's X closed all of the conversation), elsewhere
  * (another tab turned voice on, so it's off here), and pause
  * ({ audio, motion, listening }: which are paused, after the pause button or a change to listening's pause).
+ * Scene sound: a page (or a scene's same-site frame in it) may set window.sceneSound = { name, on, toggle(),
+ * analysers() } (as project/goals/world/flythru.js does). While what's said becomes text, its level then shows in red
+ * above the mic's green, with a button beside them that stops or plays it.
  */
 (function () {
   'use strict';
@@ -1038,14 +1041,28 @@
                border: 1px solid rgba(255,255,255,.12); transition: opacity .6s ease; max-height: 30vh; overflow: auto; }
         .cap:empty { display: none; }
         /* The notice ("I'm listening."), with the mic's level to its right while what's said is turned into text: green bars
-           from low to high pitch, the height of one line of the notice. The row takes no room when both are hidden. */
+           from low to high pitch, the height of one line of the notice. When the scene plays music (window.sceneSound,
+           from flythru.js), its level shows in red above them, each half as tall, and a button to their right stops or
+           plays it, as M does. The row takes no room when both are hidden. */
         .note-row { display: flex; align-items: stretch; justify-content: flex-end; gap: 8px; max-width: 100%; }
         .note-row:has(> .notice:empty):has(> .meter[hidden]) { display: none; }
         .note-row > .notice { min-width: 0; }
-        .meter { flex: none; display: flex; align-items: center; gap: 3px; min-height: calc(15px * 1.45 + 20px); padding: 10px 12px; }
-        .meter[hidden] { display: none; }
+        .meter { flex: none; display: flex; align-items: center; gap: 9px; min-height: calc(15px * 1.45 + 20px); padding: 6px 12px; }
+        .meter[hidden], .meter [hidden] { display: none; }
+        .meter .bars { display: flex; flex-direction: column; justify-content: center; gap: 3px; }
+        .meter .bars > span { display: flex; align-items: center; gap: 3px; }
         .meter i { display: block; width: 4px; height: 21px; border-radius: 2px; background: #3ddc84; transform: scaleY(.12); transform-origin: center;
                    box-shadow: 0 0 6px rgba(61, 220, 132, .45); }
+        .meter.two i { height: 10px; }
+        .meter .scene i { background: #ff5a52; box-shadow: 0 0 6px rgba(255, 90, 82, .45); }
+        .meter .hush { flex: none; display: grid; place-items: center; width: 30px; height: 30px; margin: 0 -4px 0 0; padding: 0; border-radius: 50%;
+                       border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.08); color: #f4f6fb; cursor: pointer; }
+        .meter .hush:hover, .meter .hush:focus-visible { background: rgba(255,255,255,.18); }
+        .meter .hush[aria-pressed="true"] { color: #ff8a84; border-color: rgba(255, 90, 82, .55); }
+        .meter .hush svg { width: 17px; height: 17px; fill: currentColor; stroke: currentColor; stroke-width: 0; stroke-linecap: round; }
+        .meter .hush .off { display: none; stroke-width: 2; fill: none; }
+        .meter .hush[aria-pressed="true"] .on { display: none; }
+        .meter .hush[aria-pressed="true"] .off { display: inline; }
         /* A notice with a close X in its upper right (note's close), such as "Microphone access was blocked" */
         .notice.closable { position: relative; padding-right: 38px; }
         .notice .note-x { position: absolute; top: 7px; right: 7px; display: flex; align-items: center; justify-content: center; width: 26px; height: 26px;
@@ -1294,7 +1311,7 @@
         <div class="cap past" hidden></div>
         <div class="cap user" aria-live="polite"></div>
         <div class="cap claude"><button type="button" class="bulb" aria-expanded="false" title="Show the reply's extras" aria-label="Show the reply's extras" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.8 10.6c.6.5.8 1.2.8 1.9V16h6v-.5c0-.7.2-1.4.8-1.9A6 6 0 0 0 12 3z"/></svg></button><div class="extras" hidden></div><span class="claude-text" aria-live="polite"></span><div class="reading" hidden><button type="button" class="read-back" title="Back a sentence" aria-label="Back a sentence" hidden><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M8 1L1 5l7 4z"/></svg></button><button type="button" class="read-on" title="Hear the rest" aria-label="Hear the rest" hidden><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 1l7 4-7 4z"/></svg></button></div></div>
-        <div class="note-row"><div class="cap notice" role="status"></div><div class="cap meter" aria-hidden="true" hidden><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+        <div class="note-row"><div class="cap notice" role="status"></div><div class="cap meter" hidden><div class="bars" aria-hidden="true"><span class="scene" hidden><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="mic"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div><button type="button" class="hush" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.2h3.4L12 5v14l-4.6-4.2H4z"/><path class="on" d="M14.2 8.4a5 5 0 0 1 0 7.2l-1-1.1a3.5 3.5 0 0 0 0-5zM16.6 5.8a8.6 8.6 0 0 1 0 12.4l-1.1-1.1a7 7 0 0 0 0-10.2z"/><path class="off" d="M15 9.5l5 5M20 9.5l-5 5"/></svg></button></div></div>
         <div class="panel" id="cv-settings" role="group" aria-label="Voice settings">
           <button type="button" class="shut" title="Close settings" aria-label="Close settings"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></button>
           <div class="voices" role="group" aria-labelledby="cv-voices">
@@ -1523,8 +1540,40 @@
       btn.setAttribute('aria-pressed', String(paused)); btn.title = t; btn.setAttribute('aria-label', t);
     };
     let fadeTimer, noteTimer;
-    let meterAn = null, meterRaf = 0, meterBins = null; // the mic level beside the notice (meter)
-    const meterBars = [...meterCap.children], meterLevels = new Float32Array(meterBars.length);
+    let meterAn = null, meterRaf = 0, meterBins = null, scene = null, sceneOn = null; // the mic level beside the notice (meter), and the scene's music
+    const meterBars = [...meterCap.querySelectorAll('.mic i')], meterLevels = new Float32Array(meterBars.length);
+    const sceneRow = meterCap.querySelector('.scene'), sceneBars = [...sceneRow.children], sceneLevels = new Float32Array(sceneBars.length), hush = meterCap.querySelector('.hush');
+    // What the scene plays (window.sceneSound, flythru.js), here or in a scene's frame on this page
+    const findScene = () => {
+      if (window.sceneSound) return window.sceneSound;
+      for (const f of document.querySelectorAll('iframe')) try { if (f.contentWindow?.sceneSound) return f.contentWindow.sceneSound; } catch { } // another site's frame
+      return null;
+    };
+    const showHush = () => {
+      sceneOn = !!scene?.on;
+      const t = `${sceneOn ? 'Stop' : 'Play'} the scene's ${scene?.name || 'sound'} (M)`;
+      hush.title = t; hush.setAttribute('aria-label', t); hush.setAttribute('aria-pressed', String(!sceneOn));
+    };
+    hush.addEventListener('click', () => { try { scene?.toggle(); } catch { } showHush(); });
+    // Each bar a band of pitch from 250 Hz to 4 kHz, its loudest point in any of the analysers, rising at once, falling back gently
+    const meterTops = new Uint8Array(meterBars.length);
+    const meterBands = (ans, bars, levels) => {
+      const n = bars.length; meterTops.fill(0);
+      for (const an of ans) {
+        if (!meterBins || meterBins.length !== an.frequencyBinCount) meterBins = new Uint8Array(an.frequencyBinCount);
+        an.getByteFrequencyData(meterBins);
+        const hz = an.context.sampleRate / an.fftSize;
+        for (let b = 0; b < n; b++) {
+          const i0 = Math.max(1, Math.floor(250 * 16 ** (b / n) / hz)), i1 = Math.max(i0 + 1, Math.ceil(250 * 16 ** ((b + 1) / n) / hz));
+          for (let i = i0; i < i1 && i < meterBins.length; i++) if (meterBins[i] > meterTops[b]) meterTops[b] = meterBins[i];
+        }
+      }
+      for (let b = 0; b < n; b++) {
+        const v = clamp((meterTops[b] - 95) / 115, 0, 1);
+        levels[b] = v > levels[b] ? v : levels[b] * .82 + v * .18;
+        bars[b].style.transform = `scaleY(${(.12 + .88 * levels[b]).toFixed(3)})`;
+      }
+    };
     // A hidden reply leaves the layout once it has faded out, so the important box moves down into its place.
     // instant: hidden at once, without the fade, as when Shrink hides it.
     let replyText = '', collapseTimer;
@@ -1783,27 +1832,26 @@
         noteTimer = setTimeout(gone, ms);
       },
       /** The mic's level beside the notice, from an AnalyserNode on the mic (an), while what's said becomes text; null hides
-       *  it. Each bar is a band of pitch from 250 Hz to 4 kHz (spaced evenly in pitch, each its own at the mic analyser's 94 Hz steps), its loudest point there, rising at
-       *  once and falling back gently. */
+       *  it. Each bar is a band of pitch from 250 Hz to 4 kHz (spaced evenly in pitch, each its own at the mic analyser's
+       *  94 Hz steps). When the scene plays music (window.sceneSound), its level shows in red above, so it's plain when
+       *  it's loud enough to get in the way of what's heard, with a button to stop it (as M does). */
       meter(an) {
         if (an === meterAn) return;
         meterAn = an || null; cancelAnimationFrame(meterRaf);
         meterCap.hidden = !meterAn;
         if (!meterAn) return;
-        meterLevels.fill(0);
+        scene = findScene();
+        sceneRow.hidden = hush.hidden = !scene; meterCap.classList.toggle('two', !!scene);
+        if (scene) showHush();
+        meterLevels.fill(0); sceneLevels.fill(0);
         const tick = () => {
           if (!meterAn) return;
           meterRaf = requestAnimationFrame(tick);
-          if (!meterBins || meterBins.length !== meterAn.frequencyBinCount) meterBins = new Uint8Array(meterAn.frequencyBinCount);
-          meterAn.getByteFrequencyData(meterBins);
-          const hz = meterAn.context.sampleRate / meterAn.fftSize, n = meterBars.length;
-          for (let b = 0; b < n; b++) {
-            const i0 = Math.max(1, Math.floor(250 * 16 ** (b / n) / hz)), i1 = Math.max(i0 + 1, Math.ceil(250 * 16 ** ((b + 1) / n) / hz));
-            let top = 0; for (let i = i0; i < i1 && i < meterBins.length; i++) if (meterBins[i] > top) top = meterBins[i];
-            const v = clamp((top - 95) / 115, 0, 1);
-            meterLevels[b] = v > meterLevels[b] ? v : meterLevels[b] * .82 + v * .18;
-            meterBars[b].style.transform = `scaleY(${(.12 + .88 * meterLevels[b]).toFixed(3)})`;
-          }
+          meterBands([meterAn], meterBars, meterLevels);
+          if (!scene) return;
+          let ans = []; try { ans = scene.on ? scene.analysers() : []; } catch { }
+          meterBands(ans, sceneBars, sceneLevels);
+          if (!!scene.on !== sceneOn) showHush(); // M in the scene
         };
         tick();
       },
