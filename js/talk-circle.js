@@ -1447,10 +1447,12 @@
     const box = iconShown ? dock : dockProbe("upper-left", home);
     // Under the talk icon with "Talk", or without it at the top, where the icon's top would be. Either way below the
     // page's own icons in the upper left (topLeft) where they're over the column.
-    const left = box.offsetLeft, width = box.offsetWidth, h = home.getBoundingClientRect(), t = topLeft(home).getBoundingClientRect();
+    const left = box.offsetLeft, width = box.offsetWidth, h = home.getBoundingClientRect();
     let top = iconShown ? box.offsetTop + box.offsetHeight + 4 : box.offsetTop;
     if (box !== dock) box.remove();
-    if (t.height && t.left < h.left + left + width && t.right > h.left + left) top = Math.max(top, Math.round(t.bottom - h.top) + 10);
+    for (const t of [topLeft(home).getBoundingClientRect(), ...framedTopLefts(home)]) {
+      if (t.height && t.left < h.left + left + width && t.right > h.left + left) top = Math.max(top, Math.round(t.bottom - h.top) + 10);
+    }
     // On a fixed #fullscreen (behind localsite's header), the header's height is left to CSS, as for the talk icon and the
     // page's icons (talk-circle.css), so the column follows it as localsite sets it and as the header hides on scroll.
     const fixed = home.classList.contains("fullscreen-fixed");
@@ -1473,6 +1475,31 @@
     if (!row) home.append(row = el("div", { class: "talk-circle-topleft", "data-words-stay": "" }));
     if (!watchedTopLeft.has(row) && window.ResizeObserver) { watchedTopLeft.add(row); new ResizeObserver(() => placeAgents()).observe(row); }
     return row;
+  }
+  // A scene in a frame in #fullscreen (the Goals plugin's, project/goals/world/economy's) has its own row of icons there
+  // (world/panels.js), in the frame's own #fullscreen: its place in this page, for the column to go below it too. Each frame's
+  // row is looked for until it's made, then watched from the frame's window, as topLeft watches this page's.
+  const watchedFrames = new WeakSet();
+  function framedTopLefts(home) {
+    const rects = [];
+    for (const f of home.querySelectorAll("iframe")) {
+      if (!("talkCircleLoads" in f.dataset)) { f.dataset.talkCircleLoads = ""; f.addEventListener("load", () => placeAgents()); } // another scene in it
+      let doc = null;
+      try { doc = f.contentDocument; } catch { continue; } // another site's
+      const row = doc?.querySelector(".talk-circle-topleft");
+      if (row) {
+        if (!watchedFrames.has(row) && f.contentWindow.ResizeObserver) { watchedFrames.add(row); new f.contentWindow.ResizeObserver(() => placeAgents()).observe(row); }
+        const r = row.getBoundingClientRect(), o = f.getBoundingClientRect();
+        rects.push({ height: r.height, left: o.left + f.clientLeft + r.left, right: o.left + f.clientLeft + r.right, bottom: o.top + f.clientTop + r.bottom });
+      } else if (!watchedFrames.has(f)) {
+        watchedFrames.add(f); let tries = 0;
+        const look = setInterval(() => { // until the scene makes its row, and again when the frame loads another
+          let found = null; try { found = f.contentDocument?.querySelector(".talk-circle-topleft"); } catch { /* gone */ }
+          if (found || ++tries > 120 || !f.isConnected) { clearInterval(look); watchedFrames.delete(f); if (found) placeAgents(); }
+        }, 500);
+      }
+    }
+    return rects;
   }
   // Where the column ends, in home's box: its bottom, or within the window, and above a control under the column there,
   // such as localsite's #beanToggle in the lower left.
