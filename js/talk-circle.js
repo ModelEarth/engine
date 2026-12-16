@@ -411,7 +411,7 @@
   const LOCAL_PORT = 3701;
   const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) || location.hostname.endsWith(".localhost");
   const backend = () => typeof window.agentsBackend === "function" ? window.agentsBackend()
-    : ["cloud.model.earth", "neighborhood.org"].includes(location.hostname.replace(/^www\./, ""));
+    : ["cloud.model.earth", "neighborhood.org", "dreamstudio.com", "membercommons.org"].includes(location.hostname.replace(/^www\./, "")); // as localsite.js AGENTS_BACKEND_HOSTS
   let portUp = null;
   function portCheck() {
     if (portUp) return portUp;
