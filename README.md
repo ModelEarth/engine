@@ -178,7 +178,7 @@ npm install --prefix engine/server/kokoro
 Then restart the bridge. Its model (about 90 MB) downloads from Hugging Face with the first sentence and stays cached. A page asking for the voices starts loading it, which takes about 12 seconds on an M-series Mac. After that, a sentence takes 1 to 2 seconds, faster than it plays. `KOKORO=false` leaves it out even when installed, and `KOKORO_DTYPE` picks the model's precision (`q8` by default). Kokoro speaks American and British English.
 
 **Kokoro in the browser.** Where the bridge doesn't have Kokoro, as on the deployed site, it can run in the visitor's own browser (`js/voice-kokoro.js`, with kokoro-js from jsDelivr). Nothing downloads until the visitor agrees in a dialog that gives the size:
-- With WebGPU (Chrome, Edge, Brave, recent Safari), it's the fp16 model, about 185 MB in all. A 5-second sentence takes about 0.3 seconds.
+- With WebGPU (Chrome, Edge, Brave, recent Safari), it's the fp32 model, about 350 MB in all. A 5-second sentence takes about 0.3 seconds. The fp16 model is half the size, but its voice crackles on WebGPU.
 - Without WebGPU, it's the q8 model on WebAssembly, about 115 MB. That takes about twice a sentence's length, so the speech pauses between sentences.
 
 The files are kept in the browser's storage for the site, so restarting the browser doesn't download them again. They download again only if the site's data is cleared, in a private window, or if the browser removes them to free space. Safari can also remove a site's files after several weeks without a visit. If they're gone, the dialog asks again before downloading. The ⚙ panel has **Remove Kokoro files**.

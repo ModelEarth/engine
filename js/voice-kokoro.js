@@ -2,8 +2,12 @@
    Kokoro voice is chosen where the local bridge doesn't have Kokoro (the deployed site, say). Free, with no account,
    and nothing is sent to a server: kokoro-js (KOKORO_JS, a pinned version) runs the Kokoro-82M model in a Web Worker,
    so the page stays responsive. setup() picks how (SETUPS), measured on an M-series Mac in Chrome, Nov 2026:
-   - webgpu: the fp16 model (163 MB) on the graphics chip. About 0.3 seconds for a 5-second sentence, and 7 seconds to
-     load from the cache. (q8 on WebGPU was no faster than WebAssembly; fp32 is as fast as fp16 at twice the size.)
+   - webgpu: the fp32 model (326 MB) on the graphics chip. About 0.3 seconds for a 5-second sentence. Not fp16, half the
+     size: on WebGPU its voice crackles and is quieter (measured Dec 2026 on Apple Metal: about 200 clicks in a 4-second
+     sentence, against 1 or 2 with fp32 or q8, and its loud parts about 18% quieter), and q8 on WebGPU was no faster
+     than WebAssembly.
+     A browser may refuse to keep a file this large (Cache API put "Unexpected internal error", as the Claude app's
+     browser pane does). Then it loads for that visit, a console warning says so, and the dialog asks again next time.
    - wasm: the q8 model (92 MB) with WebAssembly, where WebGPU is missing. About 9 seconds for a 5-second sentence: one
      thread only, since the site isn't cross-origin isolated, so speech pauses between sentences.
    Either also needs the onnxruntime WebAssembly file (about 22 MB).
@@ -19,10 +23,11 @@ const MODEL_ID = 'onnx-community/Kokoro-82M-v1.0-ONNX';
 const CACHE_NAME = 'transformers-cache';
 // mb: the whole download (the model, the runtime and a voice at 0.5 MB each).
 const SETUPS = {
-  webgpu: { device: 'webgpu', dtype: 'fp16', file: 'model_fp16.onnx', mb: 185 },
+  webgpu: { device: 'webgpu', dtype: 'fp32', file: 'model.onnx', mb: 350 },
   wasm: { device: 'wasm', dtype: 'q8', file: 'model_quantized.onnx', mb: 115, slow: true },
 };
 const modelURL = (s) => `https://huggingface.co/${MODEL_ID}/resolve/main/onnx/${s.file}`;
+const OLD_FILES = ['model_fp16.onnx']; // models an earlier version kept, removed once this one has loaded
 let chosen = null;
 export function setup() {
   if (!chosen) chosen = (async () => {
@@ -103,9 +108,14 @@ export async function cachedMB() {
 export function load(progress) {
   onProgress = progress || null;
   if (!ready) {
-    ready = setup().then((s) => ask({ t: 'load', device: s.device, dtype: s.dtype })).then(() => {
+    ready = setup().then((s) => ask({ t: 'load', device: s.device, dtype: s.dtype }).then(() => s)).then(async (s) => {
       try { localStorage.setItem(AGREED_KEY, 'agreed'); } catch (e) { /* storage blocked */ }
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+      try {
+        const cache = await caches.open(CACHE_NAME);
+        if (!(await cache.match(modelURL(s)))) console.warn(`Kokoro: this browser didn't keep its model (${s.file}), so it downloads again next time.`);
+        for (const req of await cache.keys()) if (req.url.includes('Kokoro-82M') && OLD_FILES.some((f) => req.url.endsWith('/onnx/' + f) && f !== s.file)) await cache.delete(req);
+      } catch (e) { /* no Cache API */ }
       return true;
     }).catch((err) => { ready = null; throw err; });
   }

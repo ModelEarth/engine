@@ -2623,7 +2623,7 @@
     const groups = voiceSources.map((src) => {
       const g = { title: src.label, note: src.browser ? 'in this browser' : src.local ? 'on this computer' : src.id === 'aura' ? 'Deepgram, on Cloudflare' : '', voices: (src.voices || []).map((v) => item({ ...v, id: `${src.id}:${v.id}`, source: src.id })) };
       if (src.browser) {
-        g.detail = kokoroInstall ? `Faster from the bridge: ${kokoroInstall}` : 'A one-time download of 115 to 185 MB, after you agree.';
+        g.detail = kokoroInstall ? `Faster from the bridge: ${kokoroInstall}` : 'A one-time download of 115 to 350 MB, after you agree.';
         if (kokoroWebState === 'agreed' || kokoroWebState === 'ready') g.remove = 'Remove Kokoro files';
       }
       return g;
