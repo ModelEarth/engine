@@ -30,7 +30,7 @@
  *                      shows (flythru.js hides its controls then, in this page or in a frame within it).
  *   data-idle-timeout  seconds of silence before a conversation ends on its own (default 120)
  *   data-agent-name    the agent's name as shown, or a comma-separated list ("Little Bird, Sparrow") whose first is shown
- *                      ("Say “Ok Little Bird”") and any of which starts a conversation (default Claude). localsite.js
+ *                      ("I'm listening for “Ok Little Bird”") and any of which starts a conversation (default Claude). localsite.js
  *                      sets it from agent_name in the site's support/site/config.yaml entry.
  *   data-play-button   CSS selector of a page button (such as the Earth map's play button) to move to the right end of the
  *                      controls. Hovering over it shows Audio and Motion toggles above it, in one pill with it. During a
@@ -120,7 +120,7 @@
     maxHistory: 24,
   };
   // The agent's names: data-agent-name, a comma-separated list (agent_name in the site's entry in support/site/config.yaml,
-  // passed by localsite.js), such as "Little Bird, Sparrow". The first is the name shown ("Say “Ok Little Bird”") and any
+  // passed by localsite.js), such as "Little Bird, Sparrow". The first is the name shown ("I'm listening for “Ok Little Bird”") and any
   // of them starts a conversation. Claude without one. VoiceChat.setNames() changes them once the widget is up.
   const parseNames = (v) => String(v || '').split(',').map((n) => n.trim()).filter(Boolean);
   let agentNames = parseNames(ds.agentName);
@@ -1056,9 +1056,12 @@
                    box-shadow: 0 0 6px rgba(61, 220, 132, .45); }
         .meter.two i { height: 10px; }
         .meter .scene i { background: #ff5a52; box-shadow: 0 0 6px rgba(255, 90, 82, .45); }
-        .meter .hush { flex: none; display: grid; place-items: center; width: 30px; height: 30px; margin: 0 -4px 0 0; padding: 0; border-radius: 50%;
+        .meter .hush, .notice .unlisten { flex: none; display: grid; place-items: center; width: 30px; height: 30px; margin: 0 -4px 0 0; padding: 0; border-radius: 50%;
                        border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.08); color: #f4f6fb; cursor: pointer; }
-        .meter .hush:hover, .meter .hush:focus-visible { background: rgba(255,255,255,.18); }
+        .meter .hush:hover, .meter .hush:focus-visible, .notice .unlisten:hover, .notice .unlisten:focus-visible { background: rgba(255,255,255,.18); }
+        /* "I'm listening." with a round button after it that stops listening (voice off, the mic let go) */
+        .notice.listening { display: flex; align-items: center; gap: 10px; padding-top: 6px; padding-bottom: 6px; padding-right: 8px; min-height: calc(15px * 1.45 + 20px); box-sizing: border-box; }
+        .notice .unlisten svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
         .meter .hush[aria-pressed="true"] { color: #ff8a84; border-color: rgba(255, 90, 82, .55); }
         .meter .hush svg { width: 17px; height: 17px; fill: currentColor; stroke: currentColor; stroke-width: 0; stroke-linecap: round; }
         .meter .hush .off { display: none; stroke-width: 2.2; fill: none; }
@@ -1540,8 +1543,16 @@
       btn.setAttribute('aria-pressed', String(paused)); btn.title = t; btn.setAttribute('aria-label', t);
     };
     let fadeTimer, noteTimer;
-    let meterAn = null, meterOn = false, meterRaf = 0, meterBins = null, scene = null, sceneOn = null, listenOn = false;
-    const LISTENING = 'I’m listening.'; // the mic level beside the notice (meter), and the scene's music
+    let meterAn = null, meterOn = false, meterRaf = 0, meterBins = null, scene = null, sceneOn = null;
+    let listenText = ''; // what the notice says while listening ("I'm listening.", or for the wake phrase), or '' when not
+    // "I'm listening." in the notice, with its button that stops listening
+    const showListening = () => {
+      clearTimeout(noteTimer); noticeCap.classList.remove('closable'); noticeCap.textContent = listenText; noticeCap.style.opacity = 1; noticeCap.classList.add('listening');
+      const b = make('button', 'unlisten'); b.type = 'button'; b.title = 'Stop listening'; b.setAttribute('aria-label', 'Stop listening');
+      b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M4 4l16 16"/></svg>';
+      b.addEventListener('click', () => actions.stopListening());
+      noticeCap.appendChild(b);
+    }; // the mic level beside the notice (meter), and the scene's music
     const micRow = meterCap.querySelector('.mic'), meterBars = [...micRow.children], meterLevels = new Float32Array(meterBars.length);
     const sceneRow = meterCap.querySelector('.scene'), sceneBars = [...sceneRow.children], sceneLevels = new Float32Array(sceneBars.length), hush = meterCap.querySelector('.hush');
     // What the scene plays (window.sceneSound, flythru.js), here or in a scene's frame on this page
@@ -1821,10 +1832,10 @@
       /** Status and errors, in a box of their own so a reply streaming into the captions can't overwrite them. close: a close X in
        *  its upper right, for one that stays a while (the microphone blocked). */
       note(t, ms = 6000, close = false) {
-        noticeCap.textContent = t; noticeCap.style.opacity = 1; clearTimeout(noteTimer);
+        noticeCap.textContent = t; noticeCap.style.opacity = 1; clearTimeout(noteTimer); noticeCap.classList.remove('listening');
         const gone = () => {
           noticeCap.style.opacity = 0;
-          noteTimer = setTimeout(() => { noticeCap.classList.remove('closable'); noticeCap.textContent = listenOn ? LISTENING : ''; noticeCap.style.opacity = 1; }, 600); // back to "I'm listening." while listening
+          noteTimer = setTimeout(() => { if (listenText) return showListening(); noticeCap.classList.remove('closable'); noticeCap.textContent = ''; noticeCap.style.opacity = 1; }, 600); // back to "I'm listening." while listening
         };
         noticeCap.classList.toggle('closable', !!(close && t));
         if (close && t) {
@@ -1835,12 +1846,13 @@
         }
         noteTimer = setTimeout(gone, ms);
       },
-      /** "I'm listening." stays while listening (on), and goes when it stops, unless another notice is showing. */
-      listening(on) {
-        if (on === listenOn) return;
-        listenOn = on;
-        if (on && (!noticeCap.textContent || noticeCap.style.opacity === '0')) { clearTimeout(noteTimer); noticeCap.classList.remove('closable'); noticeCap.textContent = LISTENING; noticeCap.style.opacity = 1; }
-        if (!on && noticeCap.textContent === LISTENING) { clearTimeout(noteTimer); noticeCap.style.opacity = 0; noteTimer = setTimeout(() => { if (!listenOn) noticeCap.textContent = ''; }, 600); }
+      /** "I'm listening." (text) stays while listening, and goes when it stops ('') unless another notice is showing. */
+      listening(text) {
+        if (text === listenText) return;
+        const was = listenText; listenText = text;
+        const shown = was && noticeCap.textContent === was;
+        if (text && (shown || !noticeCap.textContent || noticeCap.style.opacity === '0')) showListening();
+        if (!text && shown) { clearTimeout(noteTimer); noticeCap.style.opacity = 0; noteTimer = setTimeout(() => { if (!listenText) { noticeCap.textContent = ''; noticeCap.classList.remove('listening'); } }, 600); }
       },
       /** The mic's level beside the notice, from an AnalyserNode on the mic (an), while listening (on); off hides it. Each bar is a band of pitch from 250 Hz to 4 kHz (spaced evenly in pitch, each its own at the mic analyser's
        *  94 Hz steps). When the scene plays music (window.sceneSound), its level shows in red above, so it's plain when
@@ -1860,7 +1872,7 @@
           meterRaf = requestAnimationFrame(tick);
           if (meterAn) meterBands([meterAn], meterBars, meterLevels);
           if (!scene) return;
-          let ans = []; try { ans = scene.on ? scene.analysers() : []; } catch { }
+          let ans = []; try { ans = scene.on ? scene.analysers().filter((an) => an.context.state === 'running') : []; } catch { } // a suspended one keeps its last levels
           meterBands(ans, sceneBars, sceneLevels);
           if (!!scene.on !== sceneOn) showHush(); // M in the scene
         };
@@ -1880,7 +1892,7 @@
       closeAll() {
         form.classList.remove('on'); showMenu(null); showPast(null); showReply(false, true); showExtras(false); userCap.textContent = '';
         importantCap.classList.remove('pinned'); importantText.textContent = ''; importantCap.hidden = true;
-        clearTimeout(noteTimer); noticeCap.textContent = ''; noticeCap.classList.remove('closable');
+        clearTimeout(noteTimer); noticeCap.textContent = ''; noticeCap.classList.remove('closable', 'listening');
       },
       askPassphrase() { passForm.classList.add('on'); passInput.focus(); },
       /** More Browser Voices: all the browser's English voices, by quality tier; choosing one turns it on. */
@@ -2126,6 +2138,12 @@
       wordField.clear(); ui.closeAll();
       emit('closed');
     },
+    // The round button after "I'm listening.": a conversation ends without a goodbye, and voice goes off, letting go of the
+    // mic, until "Enable voice"
+    stopListening() {
+      if (mode === 'listening' || mode === 'thinking' || mode === 'speaking') { interrupt(); endConversation(false); }
+      stop(); releaseMic();
+    },
     mood(m) { scene.applyMood(m); scene.pulse(0.35); },
     pill() {
       unlockAudio();
@@ -2198,11 +2216,11 @@
     else if (micHeld) micTimer = setTimeout(() => { micHeld = false; if (wantListening && !recRunning && !listenPaused) try { rec.start(); } catch (e) { /* already starting */ } }, listenOpt.micBack);
   }
   // "I'm listening." (ui.listening) and the mic level beside it (ui.meter): while listening, and while waiting for "Ok
-  // Claude" (the pill says so: wake, heard by voice), unless listening is paused. The mic's bars need the mic level's
-  // analyser (data-mic-level isn't "false"); the scene's music shows either way.
+  // Claude" (the pill says so: wake, heard by voice), then "I'm listening for “Ok Claude”", unless listening is paused.
+  // The mic's bars need the mic level's analyser (data-mic-level isn't "false"); the scene's music shows either way.
   const syncMeter = () => {
-    const on = !listenPaused && (mode === 'listening' || (mode === 'wake' && !elsewhere && wakeByVoice()));
-    ui.listening(on); ui.meter(micAn, on);
+    const waking = mode === 'wake' && !elsewhere && wakeByVoice(), on = !listenPaused && (mode === 'listening' || waking);
+    ui.listening(!on ? '' : waking ? `I’m listening for “Ok ${shownName()}”` : 'I’m listening.'); ui.meter(micAn, on);
   };
   function setMode(m) {
     if (m === 'speaking' && mode !== 'speaking' && Date.now() >= echoUntil) { echoWords = []; echoStarts = new Set(); } // a new stretch of Claude's voice
@@ -2218,12 +2236,12 @@
     emit('state', { state: m });
   }
 
-  const LABELS = { off: 'Enable voice', get wake() { return wakeByVoice() ? `Say “Ok ${shownName()}”` : viaBridgeStt ? 'Tap to talk' : 'Type to start'; }, listening: 'Listening… say “Thanks” to finish', thinking: 'Thinking…', speaking: 'Speaking… tap to interrupt', error: 'Voice unavailable' };
+  const LABELS = { off: 'Enable voice', get wake() { return wakeByVoice() ? 'Begin conversation' : viaBridgeStt ? 'Tap to talk' : 'Type to start'; }, listening: 'Listening… say “Thanks” to finish', thinking: 'Thinking…', speaking: 'Speaking… tap to interrupt', error: 'Voice unavailable' };
   function showState() {
     ui.setState(mode, mode === 'off' && elsewhere ? 'Voice is on in another tab'
       : (audioPaused || motionPaused) && (mode === 'speaking' || mode === 'thinking') ? 'Click play to resume.'
       : listenPaused && SR && mode !== 'off' && mode !== 'error' ? 'Listening paused' : LABELS[mode] || mode);
-    syncMeter(); // the pill's "Say “Ok Claude”" shows with "I'm listening." above it
+    syncMeter(); // the pill's "Begin conversation", while waiting for "Ok Claude", shows with "I'm listening for “Ok Claude”" above it
   }
 
   // --- pausing: Claude's voice holds mid-word (and later replies wait), and its motion freezes, until resumed. The pause
