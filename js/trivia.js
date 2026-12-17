@@ -25,7 +25,7 @@
    Music (Trivia.playMusic): every clip of a set in turn, from the card's Play Music button. Trivia.music is the song
    playing, with its image (loaded ahead, so it shows as the song starts: the first as the card shows, the rest, nearest
    first, as the music starts). Trivia.step(1) and step(-1) move through them, and Trivia.toggleMusic() pauses and
-   resumes. For each song, Claude is consulted unspoken (VoiceChat.consult) for a mood that fits it, which sets the voice widget's colors, and,
+   resumes. While a card shows a question or music, the Left and Right arrow keys go back and forward (arrow). For each song, Claude is consulted unspoken (VoiceChat.consult) for a mood that fits it, which sets the voice widget's colors, and,
    when the song suits one, an Earth map view (show_earth) as its background, else the map closes (hide_earth).
 
    Claude asks each question aloud (VoiceChat.ask) with the answer and the facts sent unspoken beside it (ask's note), so it
@@ -279,6 +279,27 @@
     changed();
     return `Trivia ended: ${quiz.right} of ${quiz.done} right.`;
   }
+
+  // ---- The arrow keys: while a card shows on screen with a question under way, or with music playing, Left and Right go
+  // back and forward, to the previous question and the next (the card's back arrow and Next question), or the previous
+  // song and the next. arrow(by) is that step, also for a scene in a frame that has the keys (project/goals/world/
+  // scene-nav.js), and gives true when it was taken; showing() says whether it would be.
+  function showing() {
+    if (!playlist && !(quiz?.q && !quiz.ended)) return false;
+    for (const c of cards) if (c.isConnected && c.getClientRects().length) return true;
+    return false;
+  }
+  function arrow(by) {
+    if (!showing()) return false;
+    if (playlist) step(by);
+    else if (by < 0 ? quiz.at > 0 : !quiz.over) run(question({ set: quiz.set.id, now: true, back: by < 0 }));
+    return true;
+  }
+  document.addEventListener("keydown", (e) => {
+    if ((e.key !== "ArrowLeft" && e.key !== "ArrowRight") || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (e.target?.closest?.('input, textarea, select, [contenteditable], [role="slider"], [role="tablist"]')) return;
+    if (e.repeat ? showing() : arrow(e.key === "ArrowRight" ? 1 : -1)) { e.preventDefault(); e.stopPropagation(); } // held, it steps once
+  }, true);
 
   // ---- Clips
   const clips = new Map(); // Lookup address: a promise of { src, kind, link, label }, or null
@@ -696,7 +717,7 @@
   }
 
   const api = { add, card, question, answer, end, registerTools, get quiz() { return quiz; }, sets,
-    playMusic, stopMusic, toggleMusic, step, get music() { return music(); },
+    playMusic, stopMusic, toggleMusic, step, get music() { return music(); }, arrow, showing,
     /** A row's clip, looked up: { src, kind, link, label }, or null. */
     clip: (row, id) => clipOf(questionOf(sets.get(id) || sets.values().next().value, row)) };
   window.Trivia = api;
